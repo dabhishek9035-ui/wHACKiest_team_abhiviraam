@@ -10,6 +10,7 @@
 // TODO: none (implemented).
 
 import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { expandEnvVars } from "../platform/windows.js";
 import {
@@ -89,7 +90,7 @@ export function resolveCwdFor(ctx: ToolContext, entry: CommandEntry): string {
   if (!raw) {
     throw new LocalToolError("config_invalid", `no cwd configured for command '${entry.id}'`);
   }
-  const cwd = path.resolve(expandEnvVars(raw, ctx.env));
+  const cwd = path.resolve(expandEnvVars(raw, { ...ctx.env, PENGU_PROJECT_ROOT: fileURLToPath(new URL("../../../../", import.meta.url)) }));
   if (!existsSync(cwd)) {
     throw new LocalToolError(
       "config_invalid",
