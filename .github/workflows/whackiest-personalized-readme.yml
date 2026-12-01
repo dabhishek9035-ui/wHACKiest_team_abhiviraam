@@ -1,0 +1,49 @@
+name: Maintain personalized README
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - '**/*.ts'
+      - '**/*.tsx'
+      - '**/*.js'
+      - '**/*.jsx'
+      - '**/*.py'
+      - '**/*.rs'
+      - '**/*.go'
+      - '**/*.java'
+      - '**/*.css'
+      - '**/*.html'
+      - '**/*.sql'
+      - '**/*.md'
+      - '**/*.txt'
+      - '**/package.json'
+      - '**/Cargo.toml'
+      - '**/pyproject.toml'
+      - '**/requirements.txt'
+      - 'PROBLEM_STATEMENT.md'
+      - '*problem*.md'
+      - '*challenge*.md'
+      - 'tools/whackiest/**'
+      - '!README.md'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  generate-readme:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Generate and maintain README
+        uses: ./tools/whackiest/action
+        with:
+          commit: 'true'
+          push: 'true'
+          use_llm: 'false'

@@ -36,6 +36,21 @@ export interface Outgoing {
   at: number;
 }
 
+export interface PeerChatMessage {
+  id: string;
+  deliveryId?: string;
+  direction: "incoming" | "outgoing" | "reply";
+  from?: string;
+  to?: string;
+  kind: string;
+  question?: string;
+  options: string[];
+  answer?: string;
+  result?: string;
+  status?: string;
+  at: number;
+}
+
 /**
  * The words shown when a friend answers. `answer` is the option or slot text from
  * OUR request, never text from the friend.
@@ -58,14 +73,21 @@ export interface PeerView {
   friends: Friend[];
   cards: IncomingCard[];
   outgoing: Outgoing[];
+  chatMessages: PeerChatMessage[];
   invite?: { peerId: string; label: string; invite?: string };
   moment?: PeerMoment;
 }
 
-export const EMPTY_PEERS: PeerView = { enabled: false, reason: "Connecting…", friends: [], cards: [], outgoing: [] };
+export const EMPTY_PEERS: PeerView = { enabled: false, reason: "Connecting…", friends: [], cards: [], outgoing: [], chatMessages: [] };
 
 const s = (v: unknown, max = 200) => (typeof v === "string" ? v.slice(0, max) : "");
 const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 4).map((x) => x.slice(0, 60)) : []);
+
+function putChatMessage(messages: PeerChatMessage[], next: PeerChatMessage): PeerChatMessage[] {
+  const index = messages.findIndex((message) => message.id === next.id);
+  if (index < 0) return [...messages, next].slice(-40);
+  return messages.map((message, i) => i === index ? { ...message, ...next } : message);
+}
 
 export function reducePeers(view: PeerView, e: ServerEvent, now = Date.now()): PeerView {
   switch (e.type) {
@@ -101,7 +123,20 @@ export function reducePeers(view: PeerView, e: ServerEvent, now = Date.now()): P
         options: list(e.options),
         expiresAt: Date.parse(s(e.expiresAt, 40)) || now + 60_000,
       };
-      return { ...view, cards: [...view.cards, card], moment: { kind: "visitor", requestId, from: card.from, at: now } };
+      return {
+        ...view,
+        cards: [...view.cards, card],
+        chatMessages: putChatMessage(view.chatMessages, {
+          id: `incoming:${requestId}`,
+          direction: "incoming",
+          from: card.from,
+          kind: card.kind,
+          question: card.question,
+          options: card.options,
+          at: now,
+        }),
+        moment: { kind: "visitor", requestId, from: card.from, at: now },
+      };
     }
     case "peer.closed": {
       const cards = view.cards.filter((c) => c.requestId !== e.requestId);
@@ -109,18 +144,63 @@ export function reducePeers(view: PeerView, e: ServerEvent, now = Date.now()): P
     }
     case "peer.delivery": {
       const id = s(e.id, 64);
-      if (!id || e.replyTo) return view; // answers we sent are tracked by peer.closed
+      if (!id) return view;
       const status = e.status as OutgoingStatus;
+      if (e.replyTo) {
+        const answer = typeof e.answer === "string" ? s(e.answer, 60) : undefined;
+        const chatMessages = putChatMessage(view.chatMessages, {
+          id: `reply:${s(e.replyTo, 64)}`,
+          deliveryId: id,
+          direction: "reply",
+          to: s(e.to, 40),
+          kind: s(e.kind, 16),
+          question: "",
+          options: [],
+          answer,
+          result: answer ? `You replied: ${answer}` : undefined,
+          status: s(e.status, 20),
+          at: now,
+        });
+        return { ...view, chatMessages };
+      }
+      const sentReply = view.chatMessages.find((message) => message.direction === "reply" && message.deliveryId === id);
+      if (sentReply) {
+        const chatMessages = putChatMessage(view.chatMessages, { ...sentReply, status });
+        const moment: PeerMoment | undefined =
+          status === "received" && sentReply.status !== "received"
+            ? { kind: "left", id, to: sentReply.to ?? "a friend", at: now }
+            : view.moment;
+        return { ...view, chatMessages, moment };
+      }
       const existing = view.outgoing.find((o) => o.id === id);
       const request = (e.request ?? {}) as Record<string, unknown>;
       const next: Outgoing = existing
         ? { ...existing, status: existing.status === "answered" ? "answered" : status }
         : { id, peerId: s(e.peerId, 64), to: s(e.to, 40), question: s(request.question), options: list(request.options), status, kind: s(e.kind, 16) || undefined, at: now };
+      if (next.status === "failed") {
+        next.result = e.reason === "relay_offline"
+          ? "Relay unreachable. Check the address used in your invite. If it changed, pair again with a new invite."
+          : e.reason === "ack_timeout" ? "The relay did not confirm delivery." : "The relay could not send this message.";
+      } else if (next.status !== "answered") {
+        next.result = undefined;
+      }
+      const chatMessages = putChatMessage(view.chatMessages, {
+        id: `outgoing:${id}`,
+        direction: "outgoing",
+        to: next.to,
+        kind: next.kind ?? "",
+        question: next.question,
+        options: next.options,
+        answer: next.answer,
+        result: next.result,
+        status: next.status,
+        at: next.at,
+      });
       const outgoing = existing ? view.outgoing.map((o) => (o.id === id ? next : o)) : [...view.outgoing, next].slice(-20);
       // The pet leaves only on a real delivery: the other Pengu acknowledged it.
       const moment: PeerMoment | undefined =
         status === "received" && existing?.status !== "received" ? { kind: "left", id, to: next.to, at: now } : view.moment;
-      return { ...view, outgoing, moment };
+      return { ...view, outgoing, chatMessages, moment };
     }
     case "peer.answered": {
       const id = s(e.requestId, 64);
@@ -131,7 +211,20 @@ export function reducePeers(view: PeerView, e: ServerEvent, now = Date.now()): P
       if (!outgoing.some((o) => o.id === id)) {
         outgoing.push({ id, peerId: s(e.peerId, 64), to: from, question: s(e.question), options: [], status: "answered", answer, result, kind: s(e.kind, 16), at: now });
       }
-      return { ...view, outgoing: outgoing.slice(-20), moment: { kind: "answered", id, from, answer, line: result, at: now } };
+      const existingChat = view.chatMessages.find((message) => message.id === `outgoing:${id}`);
+      const chatMessages = putChatMessage(view.chatMessages, {
+        id: `outgoing:${id}`,
+        direction: "outgoing",
+        to: from,
+        kind: s(e.kind, 16),
+        question: s(e.question) || existingChat?.question,
+        options: existingChat?.options ?? [],
+        answer,
+        result,
+        status: "answered",
+        at: existingChat?.at ?? now,
+      });
+      return { ...view, outgoing: outgoing.slice(-20), chatMessages, moment: { kind: "answered", id, from, answer, line: result, at: now } };
     }
     default:
       return view;

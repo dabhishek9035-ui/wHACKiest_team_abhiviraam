@@ -1,10 +1,10 @@
-import path from "node:path";
 /**
  * owner: M1 (Ronit Kapar)
  * purpose: Core agent execution loop: plan -> policy gate -> approval pause/resume -> MCP invoke -> verify -> receipt -> checkpoint -> honest terminal state.
  */
 
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import {
   isUntrustedResult,
   type ApprovalDecision,
@@ -13,6 +13,7 @@ import {
   type ServerEvent,
   type SignedApprovalToken,
   type StoreApi,
+  type ToolCallResult,
 } from "@pengu/contracts";
 import type { GlmClient } from "../llm/glm-client.js";
 import {
@@ -40,6 +41,11 @@ export interface ActiveTaskContext {
   /** Tracks whether untrusted external data has entered the conversation. */
   sawUntrustedData: boolean;
   modelRoute: string | undefined;
+  /**
+   * Direct task started by a UI click (peer reply or a request the user typed).
+   * It never calls the model, before or after approval.
+   */
+  direct?: boolean;
   pendingApproval?: {
     approvalId: string;
     step: CheckpointStepSnapshot;
@@ -57,9 +63,9 @@ export interface AgentRuntimeOptions {
   emit: (event: ServerEvent) => void;
   maxTurns?: number;
   browserProfile?: () => string;
-  capsuleFolder?: string;
   toolAvailable?: (name: string) => boolean;
   modelRoute?: () => string;
+  capsuleFolder?: string;
 }
 
 export class AgentRuntimeLoop {
@@ -83,12 +89,12 @@ export class AgentRuntimeLoop {
     this.browserProfile = options.browserProfile;
     this.capsuleFolder = options.capsuleFolder;
     this.modelRoute = options.modelRoute;
-    this.toolAvailable = options.toolAvailable ?? (() => true);
     this.registry = options.registry;
     this.gate = options.gate;
     this.store = options.store;
     this.emit = options.emit;
     this.maxTurns = options.maxTurns ?? 12;
+    this.toolAvailable = options.toolAvailable ?? (() => true);
     this.resumer = new TaskResumer({
       store: options.store,
       registry: options.registry,
@@ -214,11 +220,86 @@ export class AgentRuntimeLoop {
       step.args = { ...resolution.pending.resolvedArgs };
     }
     // Execute approved consequential tool with server-side HMAC token injection.
-    await this.executeToolStep(ctx, step, toolCallId, resolution.token);
+    const result = await this.executeToolStep(ctx, step, toolCallId, resolution.token);
 
-    if (!ctx.cancelled) {
-      await this.runLoop(ctx);
+    if (ctx.cancelled) return;
+    // Trap 3: after an approved peer_send, finish here. Going back to the model
+    // could let it claim the friend's part is "done" or send again.
+    if (ctx.direct || step.tool === "peer_send") {
+      await this.finishPeerTask(ctx, step, result);
+      return;
     }
+    await this.runLoop(ctx);
+  }
+
+  /**
+   * Direct, no-model path for Pengu Meets Pengu (UI reply or a request the user
+   * typed). Same gate, same exact preview, same token. `request` and `summary`
+   * must not contain text that came from another person.
+   */
+  async handleDirectToolCall(input: {
+    request: string;
+    tool: string;
+    args: Record<string, unknown>;
+    summary: string;
+  }): Promise<string> {
+    const taskId = `task_${randomUUID()}`;
+    await this.store.createTask({ taskId, request: input.request, source: "text" });
+    this.emit({ type: "task.created", taskId, request: input.request });
+
+    const ctx: ActiveTaskContext = {
+      taskId,
+      request: input.request,
+      messages: [],
+      steps: [],
+      outputRefs: {},
+      unresolved: [],
+      cancelled: false,
+      sawUntrustedData: false,
+      modelRoute: this.modelRoute?.(),
+      direct: true,
+    };
+    this.activeTasks.set(taskId, ctx);
+    await this.store.setTaskStatus(taskId, "running");
+
+    const reg = this.registry.getTool(input.tool);
+    const stepId = `step_${randomUUID()}`;
+    const step: CheckpointStepSnapshot = {
+      stepId,
+      tool: input.tool,
+      server: reg?.server ?? "unknown",
+      kind: "consequential",
+      status: "planned",
+      summary: input.summary,
+      args: { ...input.args },
+    };
+    ctx.steps.push(step);
+    await this.store.appendStep({ stepId, taskId, tool: step.tool, server: step.server, kind: step.kind,
+      status: "planned", summary: step.summary, args: step.args });
+    this.emit({ type: "task.step", taskId, stepId, tool: step.tool, server: step.server, kind: step.kind,
+      status: "planned", summary: step.summary });
+    await this.persistCheckpoint(ctx);
+
+    const paused = await this.evaluateAndRunStep(ctx, step, `direct_${stepId}`);
+    if (!paused && !ctx.cancelled) await this.finishPeerTask(ctx, step);
+    return taskId;
+  }
+
+  private async finishPeerTask(
+    ctx: ActiveTaskContext,
+    step: CheckpointStepSnapshot,
+    result?: ToolCallResult
+  ): Promise<void> {
+    if (step.status !== "done") {
+      await this.finishTask(ctx, `${step.summary}: not sent.`);
+      return;
+    }
+    const isReply = typeof step.args?.replyTo === "string";
+    const queued = (result?.data as { status?: unknown } | undefined)?.status === "queued";
+    const summary = isReply
+      ? `${step.summary}: answer sent${queued ? " (your friend is offline; it will arrive when they reconnect)" : ""}.`
+      : `${step.summary}: sent${queued ? " (your friend is offline; it will arrive when they reconnect)" : ""}. Waiting for the answer.`;
+    await this.finishTask(ctx, summary);
   }
 
   async handleTaskResume(taskId: string): Promise<void> {
@@ -417,7 +498,8 @@ export class AgentRuntimeLoop {
   ): Promise<boolean> {
     const reg = this.registry.getTool(step.tool);
     if (this.capsuleFolder && ["fs_list_dir", "fs_create_folder"].includes(step.tool) &&
-        typeof step.args?.path === "string" && step.args.path.trim() && !step.args.path.split(/[\\/]/).includes("..")) {
+        typeof step.args?.path === "string" && step.args.path.trim() &&
+        !step.args.path.split(/[\\/]/).includes("..")) {
       step.args = { ...step.args, path: path.resolve(this.capsuleFolder, step.args.path) };
     }
     if (step.tool.startsWith("browser_") && this.browserProfile) {
@@ -429,12 +511,19 @@ export class AgentRuntimeLoop {
       if (step.tool === "gmail_send_draft") return previous.args?.draftId === step.args?.draftId;
       return computeArgsHash(previous.args ?? {}) === computeArgsHash(step.args ?? {});
     });
+    // Agent-only tools are never offered to the model. A trusted direct peer task
+    // may still invoke peer_send through the approval gate.
+    const agentOnly = reg?.manifest.modelVisible === false && !ctx.direct;
     const gateDecision = !this.toolAvailable(step.tool)
-      ? { outcome: "deny" as const, code: "PRIVACY_MODE", reason: "This tool is unavailable in Privacy Mode." }
+      ? { outcome: "deny" as const, code: "PRIVACY_MODE", approvable: false as const,
+          reason: "This tool is unavailable in Privacy Mode." }
       : argsError || duplicate
-        ? { outcome: "deny" as const, code: "INVALID_PROPOSAL",
+        ? { outcome: "deny" as const, code: "INVALID_PROPOSAL", approvable: false as const,
             reason: argsError ?? "This exact action already completed in the current task." }
-        : await this.gate.evaluate({
+        : agentOnly
+          ? { outcome: "deny" as const, code: "AGENT_ONLY_TOOL", approvable: false as const,
+              reason: `Tool '${step.tool}' is internal to Pengu and cannot be called by the model.` }
+          : await this.gate.evaluate({
       taskId: ctx.taskId,
       stepId: step.stepId,
       server: step.server,
@@ -521,7 +610,7 @@ export class AgentRuntimeLoop {
     step: CheckpointStepSnapshot,
     toolCallId: string,
     approvalToken?: SignedApprovalToken
-  ): Promise<void> {
+  ): Promise<ToolCallResult> {
     const reg = this.registry.getTool(step.tool);
     step.status = "running";
     await this.store.updateStep(step.stepId, { status: "running" });
@@ -645,6 +734,7 @@ export class AgentRuntimeLoop {
     }
 
     await this.persistCheckpoint(ctx);
+    return result;
   }
 
   private async finishTask(

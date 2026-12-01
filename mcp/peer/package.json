@@ -1,0 +1,32 @@
+{
+  "name": "@pengu/mcp-peer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Pengu Meets Pengu: pairing, encryption, relay client, inbox and the peer MCP server.",
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit",
+    "build": "tsc -p .",
+    "test": "node --import tsx --test test/*.test.ts",
+    "check:two-process": "tsx scripts/two-process-check.ts",
+    "check:venue": "tsx scripts/venue-check.ts",
+    "cli": "tsx scripts/peer-cli.ts",
+    "start": "tsx src/server.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.0",
+    "ws": "^8.18.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/ws": "^8.5.12",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./approval-token": "./src/approval-token.ts",
+    "./preview": "./src/preview.ts"
+  }
+}

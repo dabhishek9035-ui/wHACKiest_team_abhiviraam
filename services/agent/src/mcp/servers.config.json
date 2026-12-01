@@ -20,6 +20,13 @@
       "args": ["../../../../mcp/local/dist/server.js"],
       "manifestPath": "../../../../mcp/local/tool-manifest.json",
       "enabled": true
+    },
+    {
+      "id": "peer",
+      "command": "node",
+      "args": ["../../../../mcp/peer/dist/server.js"],
+      "manifestPath": "../../../../mcp/peer/tool-manifest.json",
+      "enabled": true
     }
   ]
 }

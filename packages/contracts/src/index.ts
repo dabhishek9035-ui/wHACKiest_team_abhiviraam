@@ -8,3 +8,4 @@ export * from "./tools.js";
 export * from "./approval.js";
 export * from "./store-api.js";
 export * from "./voice-api.js";
+export * from "./peer.js";

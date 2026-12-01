@@ -31,6 +31,15 @@ describe("pet walks", () => {
     expect(back.news).toBeUndefined();
   });
 
+  it("waits five seconds after leaving the screen before walking home", () => {
+    let s = run(HOME,
+      { type: "moment", moment: { kind: "left", id: "m1", to: "Riya", at: 0 } },
+      { type: "walked", who: "pet", now: 1600 });
+    expect(s.errand?.since).toBe(1600);
+    expect(run(s, { type: "tick", now: 1600 + AWAY_MAX_MS - 1 }).pet).toBe("away");
+    expect(run(s, { type: "tick", now: 1600 + AWAY_MAX_MS + 1 }).pet).toBe("returning");
+  });
+
   it("an answer while home shows news without walking", () => {
     const s = run(HOME, { type: "moment", moment: { kind: "answered", id: "x", from: "Riya", at: 0 } });
     expect(s.pet).toBe("home");

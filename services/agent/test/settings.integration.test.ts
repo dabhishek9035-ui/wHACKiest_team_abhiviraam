@@ -24,7 +24,7 @@ test("desktop settings control live agent approvals, scoped folder creation, lan
   mkdirSync(profileDir, { recursive: true });
   const env = { PENGU_DB_PATH: path.join(dir, "agent.db"), PENGU_LOCAL_MCP_CONFIG: dir,
     PENGU_APPROVED_ROOTS: dir, LOCALAPPDATA: dir, SARVAM_API_KEY: "offline-test",
-    PENGU_APPROVAL_SECRET: "test-only-approval-secret", PENGU_WS_TOKEN: "test-only-socket-token" };
+    PENGU_APPROVAL_SECRET: "test-only-approval-secret-0123456789", PENGU_WS_TOKEN: "test-only-socket-token" };
   for (const [key, value] of Object.entries(env)) {
     const prior = process.env[key];
     process.env[key] = value;
@@ -230,7 +230,8 @@ test("desktop settings control live agent approvals, scoped folder creation, lan
     assert.equal(ollamaCalls, 1);
     assert.equal(modelCalls, count);
     assert.equal(voiceCalls.length, 2);
-    assert.deepEqual(new AgentSettings().current, { permissionMode: "full", language: "hi-IN", browserProfile: "Profile 2", privacy: true, modelProvider: "ollama", ollamaModel: "fixture:latest" });
+    assert.deepEqual(new AgentSettings().current, { permissionMode: "full", language: "hi-IN", browserProfile: "Profile 2", privacy: true,
+      modelProvider: "ollama", ollamaModel: "fixture:latest" });
     const shared = path.join(realpathSync.native(dir), "chosen");
     const nested = path.join(shared, "nested");
     mkdirSync(nested, { recursive: true });

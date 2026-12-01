@@ -23,14 +23,14 @@ export interface WalkState {
 export type WalkAction =
   | { type: "moment"; moment: PeerMoment }
   /** A walk animation finished (timer in the hook). */
-  | { type: "walked"; who: "pet" | "visitor" }
+  | { type: "walked"; who: "pet" | "visitor"; now?: number }
   /** Ids of the cards still open; the visitor leaves when its card closes. */
   | { type: "cards"; open: string[] }
   | { type: "tick"; now: number };
 
 export const WALK_MS = 1600;
 /** The pet does not wait at a friend's forever. It comes home without news. */
-export const AWAY_MAX_MS = 90_000;
+export const AWAY_MAX_MS = 5_000;
 export const NEWS_MS = 6000;
 
 export const HOME: WalkState = { pet: "home", visitor: "none" };
@@ -56,7 +56,13 @@ export function walkReduce(state: WalkState, action: WalkAction): WalkState {
     }
     case "walked":
       if (action.who === "pet") {
-        if (state.pet === "leaving") return { ...state, pet: "away" };
+        if (state.pet === "leaving") {
+          return {
+            ...state,
+            pet: "away",
+            errand: state.errand ? { ...state.errand, since: action.now ?? state.errand.since } : undefined,
+          };
+        }
         if (state.pet === "returning") return { ...state, pet: "home", errand: undefined };
         return state;
       }
