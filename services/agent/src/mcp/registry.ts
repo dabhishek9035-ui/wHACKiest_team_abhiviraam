@@ -5,6 +5,8 @@
 
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
+import type { JsonSchemaValidator } from "@modelcontextprotocol/sdk/validation";
 import {
   RESERVED_APPROVAL_TOKEN_FIELD,
   type SignedApprovalToken,
@@ -50,6 +52,8 @@ export interface ModelVisibleToolDefinition {
 export class McpToolRegistry {
   private readonly connections = new Map<string, McpServerConnection>();
   private readonly tools = new Map<string, RegisteredTool>();
+  private readonly schemaValidator = new AjvJsonSchemaValidator();
+  private readonly proposalValidators = new Map<string, JsonSchemaValidator<unknown>>();
 
   async registerServer(
     connection: McpServerConnection,
@@ -90,6 +94,7 @@ export class McpToolRegistry {
         inputSchema: sanitizedSchema,
       };
       this.tools.set(reg.name, reg);
+      this.proposalValidators.delete(reg.name);
       registered.push(reg);
     }
 
@@ -144,14 +149,38 @@ export class McpToolRegistry {
    * Reserved authorization fields are guaranteed to be absent.
    */
   getModelVisibleTools(): ModelVisibleToolDefinition[] {
-    return this.listRegisteredTools().map((t) => ({
+    return this.listRegisteredTools().filter(t => this.isServerConnected(t.server)).map((t) => ({
       type: "function",
       function: {
         name: t.name,
         description: `[${t.manifest.riskClass}] ${t.description}`,
-        parameters: t.inputSchema,
+        parameters: this.proposalSchema(t),
       },
     }));
+  }
+
+  private proposalSchema(tool: RegisteredTool): Record<string, unknown> {
+    return this.stripReservedFieldsFromSchema(tool.inputSchema,
+      tool.name === "gmail_send_draft" ? ["contentHash"] : []);
+  }
+
+  validateProposal(name: string, args: Record<string, unknown>): string | undefined {
+    const tool = this.getTool(name);
+    if (!tool || !this.isServerConnected(tool.server)) return "This tool is unavailable.";
+    if ([RESERVED_APPROVAL_TOKEN_FIELD, "_authorization", "_meta"].some(field => Object.hasOwn(args, field))) {
+      return "Tool arguments cannot include authorization fields.";
+    }
+    try {
+      let validate = this.proposalValidators.get(name);
+      if (!validate) {
+        validate = this.schemaValidator.getValidator(this.proposalSchema(tool));
+        this.proposalValidators.set(name, validate);
+      }
+      const result = validate(args);
+      if (!result.valid) return "Invalid tool arguments: " + result.errorMessage;
+    } catch {
+      return "Cannot validate this tool's arguments.";
+    }
   }
 
   validateToolArgs(
@@ -228,17 +257,19 @@ export class McpToolRegistry {
   }
 
   private stripReservedFieldsFromSchema(
-    schema: Record<string, unknown>
+    schema: Record<string, unknown>,
+    extra: string[] = [],
   ): Record<string, unknown> {
     const copy: Record<string, unknown> = { ...schema };
+    const serverFields = [RESERVED_APPROVAL_TOKEN_FIELD, "_authorization", "_meta", ...extra];
     if (copy.properties && typeof copy.properties === "object") {
       const props = { ...(copy.properties as Record<string, unknown>) };
-      delete props[RESERVED_APPROVAL_TOKEN_FIELD];
+      for (const field of serverFields) delete props[field];
       copy.properties = props;
     }
     if (Array.isArray(copy.required)) {
       copy.required = copy.required.filter(
-        (k) => k !== RESERVED_APPROVAL_TOKEN_FIELD
+        (k) => !serverFields.includes(String(k))
       );
     }
     return copy;

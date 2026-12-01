@@ -75,7 +75,10 @@ export function checkScope(
         reason: `Tool '${manifest.name}' requires a target 'path' inside an approved directory.`,
       };
     }
-    if (!isPathInsideApprovedRoots(targetPath, config.approvedRoots)) {
+    const defaultRoot = config.fileReadRoots?.[0];
+    const absolute = defaultRoot && !path.isAbsolute(targetPath) ? path.resolve(defaultRoot, targetPath) : targetPath;
+    const approvedRoots = config.approvedRoots.length ? config.approvedRoots : config.fileReadRoots ?? [];
+    if (!isPathInsideApprovedRoots(absolute, approvedRoots)) {
       return {
         inScope: false,
         reason: `Path '${targetPath}' is outside approved directory roots.`,

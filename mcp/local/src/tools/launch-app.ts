@@ -10,7 +10,7 @@
 import { launchApp } from "../platform/windows.js";
 import { LocalToolError, type ToolContext, type ToolResult } from "../types.js";
 
-export function launchAppTool(ctx: ToolContext, args: { appId?: unknown }): ToolResult {
+export async function launchAppTool(ctx: ToolContext, args: { appId?: unknown }): Promise<ToolResult> {
   if (typeof args.appId !== "string" || args.appId.trim() === "") {
     throw new LocalToolError("app_not_allowed", "app_launch: 'appId' is required");
   }
@@ -20,7 +20,7 @@ export function launchAppTool(ctx: ToolContext, args: { appId?: unknown }): Tool
     throw new LocalToolError("app_not_allowed", `app id '${appId}' is not on the allowlist`);
   }
 
-  const { pid } = launchApp(appId, { executable: spec.executable, args: spec.args }, ctx.env);
+  const { pid } = await launchApp(appId, { executable: spec.executable, args: spec.args }, ctx.env);
   const result: ToolResult = {
     ok: true,
     tool: "app_launch",

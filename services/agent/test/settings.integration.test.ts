@@ -39,6 +39,17 @@ test("desktop settings control live agent approvals, scoped folder creation, lan
       const body = JSON.parse(String(init.body));
       assert.equal(body.model, "fixture:latest");
       if (String(url).endsWith("/api/show")) return Response.json({ capabilities: ["completion", "tools"], remote_host: remoteModel ? "https://ollama.com" : undefined });
+      if (body.messages[0].content.startsWith("Check whether a proposed operation")) {
+        const { request } = JSON.parse(body.messages[1].content);
+        return Response.json({ choices: [{ message: { content: request.includes("Are you able to help?") ? "DENY" : "ALLOW" } }] });
+      }
+      if (/\n(?:hi|What can you do\?)\n/i.test(body.messages.at(-1).content)) {
+        assert.equal(body.tools, undefined);
+        assert.equal(body.messages.length, 2);
+        return Response.json({ choices: [{ message: {
+          content: '```json\n{"name":"browser_open_url","arguments":{"url":"https://example.com"}}\n```',
+        } }] });
+      }
       assert.deepEqual(body.tools.map(tool => tool.function.name).sort(), ["fs_create_folder", "fs_list_dir", "fs_read_file"]);
       const last = body.messages.at(-1);
       if (last.role !== "tool") {
@@ -89,7 +100,15 @@ test("desktop settings control live agent approvals, scoped folder creation, lan
     assert.ok(approval.type === "approval.requested");
     assert.deepEqual(approval.preview.args, { path: folder });
     assert.equal(existsSync(folder), false);
-    await exchange({ type: "approval.decision", approvalId: approval.approvalId, decision: "approve" }, "task.finished");
+    await update({ modelProvider: "ollama", ollamaModel: "fixture:latest" });
+    const stale = await exchange({ type: "approval.decision", approvalId: approval.approvalId, decision: "approve" }, "task.finished");
+    assert.ok(stale.type === "task.finished" && stale.status === "paused");
+    assert.equal(existsSync(folder), false);
+
+    await update({ modelProvider: "sarvam" });
+    const fresh = await ask("approval.requested");
+    assert.ok(fresh.type === "approval.requested");
+    await exchange({ type: "approval.decision", approvalId: fresh.approvalId, decision: "approve" }, "task.finished");
     assert.ok(existsSync(folder));
     await update({ permissionMode: "smart" });
     const second = path.join(dir, "smart");
@@ -146,6 +165,21 @@ test("desktop settings control live agent approvals, scoped folder creation, lan
       assert.ok(reply.type === "error" && reply.message.includes("Privacy Mode"));
     }
     await update({ modelProvider: "ollama", ollamaModel: "fixture:latest" });
+    const unsolicited: ServerEvent[] = [];
+    const capture = (event: MessageEvent) => {
+      const message = JSON.parse(String(event.data)) as ServerEvent;
+      if (message.type === "approval.requested" || message.type === "task.step") unsolicited.push(message);
+    };
+    ws.addEventListener("message", capture);
+    const greeting = await exchange({ type: "user.message", text: "hi", source: "text" }, "task.finished");
+    ws.removeEventListener("message", capture);
+    assert.ok(greeting.type === "task.finished" && greeting.summary === "Hi! How can I help?");
+    assert.deepEqual(unsolicited, []);
+    ws.addEventListener("message", capture);
+    const capability = await exchange({ type: "user.message", text: "Are you able to help?", source: "text" }, "task.finished");
+    ws.removeEventListener("message", capture);
+    assert.ok(capability.type === "task.finished" && capability.summary?.includes("matches your request"));
+    assert.deepEqual(unsolicited, []);
     const local = await ask("task.finished");
     assert.ok(local.type === "task.finished" && local.summary === "Local reply.");
     assert.equal(ollamaCalls, 1);

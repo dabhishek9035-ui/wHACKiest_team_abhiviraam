@@ -162,7 +162,7 @@ export function parseChatCompletion(payload: unknown, allowTools = true): GlmCom
     }>;
   };
 
-  const choice = data.choices?.[0];
+  const choice = data?.choices?.[0];
   const msg = choice?.message;
   const content = typeof msg?.content === "string" ? msg.content : "";
   const finishReason = choice?.finish_reason ?? "stop";
@@ -170,20 +170,20 @@ export function parseChatCompletion(payload: unknown, allowTools = true): GlmCom
   const nativeCalls: ProposedToolCall[] = [];
   if (allowTools && Array.isArray(msg?.tool_calls)) {
     for (const tc of msg.tool_calls) {
-      let parsedArgs: Record<string, unknown> = {};
-      try {
-        const raw = JSON.parse(tc.function.arguments || "{}");
-        if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-          parsedArgs = raw as Record<string, unknown>;
-        }
-      } catch {
-        parsedArgs = {};
+      const fn = tc?.function;
+      if (!fn || typeof fn.name !== "string" || !fn.name || typeof tc.id !== "string" || !tc.id) {
+        throw new Error("The model returned an invalid tool call. Please retry.");
       }
-      nativeCalls.push({
-        id: tc.id,
-        name: tc.function.name,
-        args: parsedArgs,
-      });
+      let args: unknown = fn.arguments;
+      try {
+        if (typeof args === "string") args = JSON.parse(args);
+      } catch {
+        throw new Error("The model returned malformed tool arguments. Please retry.");
+      }
+      if (!args || typeof args !== "object" || Array.isArray(args)) {
+        throw new Error("The model returned invalid tool arguments. Please retry.");
+      }
+      nativeCalls.push({ id: tc.id, name: fn.name, args: args as Record<string, unknown> });
     }
   }
 

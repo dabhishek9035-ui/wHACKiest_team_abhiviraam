@@ -135,7 +135,7 @@
     },
     {
       "name": "shell_run_restricted",
-      "description": "CONSEQUENTIAL: run an allowlisted command ID with validated arguments, fixed cwd, timeout, capped output and no elevation. Requires a valid, unexpired exact-action HMAC approval token (injected by M1 via _meta). Unknown commands or bad args are denied even if the user would approve.",
+      "description": "Run an allowlisted diagnostic, for example sys.time for Get-Date, sys.disk for disk usage, or sys.process_list for the process list. Run only an allowlisted command ID with validated arguments, fixed cwd, timeout, capped output and no elevation. Requires a valid, unexpired exact-action HMAC approval token (injected by M1 via _meta). Unknown commands or bad args are denied even if the user would approve.",
       "riskClass": "CONSEQUENTIAL",
       "scope": "shell:allowlist",
       "sideEffect": true,

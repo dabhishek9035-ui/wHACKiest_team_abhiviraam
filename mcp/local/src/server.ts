@@ -159,7 +159,7 @@ export function createLocalServerCore(deps: LocalServerDeps = {}): LocalServerCo
         case "browser_search":
           return await chromeSession(name, args, ctx);
         case "app_launch":
-          return launchAppTool(ctx, args);
+          return await launchAppTool(ctx, args);
         case "shell_describe_command":
           return describeCommand(ctx, args);
         case "shell_run_restricted":

@@ -316,6 +316,8 @@ async function startServices(
       return glm.complete(localized, tools);
     } },
     toolAvailable,
+    modelRoute: () => JSON.stringify([settings.current.modelProvider,
+      settings.current.modelProvider === "ollama" ? settings.current.ollamaModel : null, settings.current.privacy]),
     browserProfile: () => settings.current.browserProfile,
     capsuleFolder: capsule && path.join(capsule.directory, "files"),
     registry,

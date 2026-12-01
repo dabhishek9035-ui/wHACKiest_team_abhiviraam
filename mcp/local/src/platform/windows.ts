@@ -207,11 +207,11 @@ export interface AppSpec {
 }
 
 /** Launches an allowlisted application (detached, no shell, no elevation). */
-export function launchApp(
+export async function launchApp(
   appId: string,
   spec: AppSpec,
   env: NodeJS.ProcessEnv,
-): { pid?: number } {
+): Promise<{ pid?: number }> {
   const exe = expandEnvVars(spec.executable, env);
   try {
     const child = spawn(exe, spec.args ?? [], {
@@ -220,8 +220,9 @@ export function launchApp(
       shell: false,
       windowsHide: true,
     });
-    child.once("error", () => {
-      /* fire-and-forget like Chrome: launch result is not locally verifiable */
+    await new Promise<void>((resolve, reject) => {
+      child.once("spawn", resolve);
+      child.once("error", reject);
     });
     child.unref();
     return { pid: child.pid };

@@ -39,6 +39,7 @@ export interface ActiveTaskContext {
   cancelled: boolean;
   /** Tracks whether untrusted external data has entered the conversation. */
   sawUntrustedData: boolean;
+  modelRoute: string | undefined;
   pendingApproval?: {
     approvalId: string;
     step: CheckpointStepSnapshot;
@@ -58,6 +59,7 @@ export interface AgentRuntimeOptions {
   browserProfile?: () => string;
   capsuleFolder?: string;
   toolAvailable?: (name: string) => boolean;
+  modelRoute?: () => string;
 }
 
 export class AgentRuntimeLoop {
@@ -70,6 +72,7 @@ export class AgentRuntimeLoop {
   private readonly maxTurns: number;
   private readonly browserProfile?: () => string;
   private readonly capsuleFolder?: string;
+  private readonly modelRoute?: () => string;
   private readonly toolAvailable: (name: string) => boolean;
 
   private readonly activeTasks = new Map<string, ActiveTaskContext>();
@@ -79,6 +82,7 @@ export class AgentRuntimeLoop {
     this.glm = options.glm;
     this.browserProfile = options.browserProfile;
     this.capsuleFolder = options.capsuleFolder;
+    this.modelRoute = options.modelRoute;
     this.toolAvailable = options.toolAvailable ?? (() => true);
     this.registry = options.registry;
     this.gate = options.gate;
@@ -100,7 +104,11 @@ export class AgentRuntimeLoop {
     source: MessageSource;
   }): Promise<string> {
     const taskId = input.taskId ?? `task_${randomUUID()}`;
-    const recent = this.store.listRecentTasks
+    const text = input.text.trim().replace(/[.!?,]+$/, "").trim();
+    const conversational = /^(?:(?:hi|hello|hey|good (?:morning|afternoon|evening))(?:[, ]+pengu)?|how are you(?: doing)?|(?:thanks|thank you)(?:[, ]+pengu)?|bye|goodbye)$/iu.test(text) ||
+      /^(?:what can (?:you|pengu) do(?: (?:with|in) [^?!.]+)?|(?:what|which) tools (?:can you use|do you have|are available)|how do (?:i|you) use (?:pengu|ollama)(?: with [^?!.]+)?)$/iu.test(text) &&
+      !/\b(?:and then|then|and (?:open|read|send|create|launch|run|list|search|add|find))\b/i.test(text);
+    const recent = conversational ? [] : this.store.listRecentTasks
       ? await this.store.listRecentTasks(4)
       : (await this.store.listTasks()).slice(-4);
     await this.store.createTask({
@@ -125,10 +133,11 @@ export class AgentRuntimeLoop {
       unresolved: [],
       cancelled: false,
       sawUntrustedData: false,
+      modelRoute: this.modelRoute?.(),
     };
     this.activeTasks.set(taskId, ctx);
 
-    await this.runLoop(ctx);
+    await this.runLoop(ctx, conversational);
     return taskId;
   }
 
@@ -138,8 +147,13 @@ export class AgentRuntimeLoop {
   ): Promise<void> {
     const taskId = this.approvalToTask.get(approvalId);
     const ctx = taskId ? this.activeTasks.get(taskId) : undefined;
-    if (decision === "approve" && ctx?.pendingApproval && !this.toolAvailable(ctx.pendingApproval.step.tool)) {
-      this.emit({ type: "error", code: "PRIVACY_MODE", message: "Privacy Mode blocks approval of this tool." });
+    if (decision === "approve" && ctx?.pendingApproval &&
+        ctx.pendingApproval.approvalId === approvalId &&
+        (ctx.modelRoute !== this.modelRoute?.() || !this.toolAvailable(ctx.pendingApproval.step.tool))) {
+      const reason = "Model or privacy settings changed. Submit a fresh request to continue.";
+      await this.gate.invalidateApproval(approvalId, reason);
+      this.approvalToTask.delete(approvalId);
+      await this.finishTask(ctx, reason, { paused: true });
       return;
     }
     const resolution = await this.gate.resolveDecision(approvalId, decision);
@@ -235,6 +249,7 @@ export class AgentRuntimeLoop {
       unresolved: [],
       cancelled: false,
       sawUntrustedData: false,
+      modelRoute: this.modelRoute?.(),
     };
     this.activeTasks.set(taskId, ctx);
     await this.store.setTaskStatus(taskId, "running");
@@ -290,7 +305,7 @@ export class AgentRuntimeLoop {
     this.emit({ type: "pet.state", state: "idle" });
   }
 
-  private async runLoop(ctx: ActiveTaskContext): Promise<void> {
+  private async runLoop(ctx: ActiveTaskContext, conversational = false): Promise<void> {
     await this.store.setTaskStatus(ctx.taskId, "running");
     this.emit({ type: "pet.state", state: "thinking" });
 
@@ -299,7 +314,9 @@ export class AgentRuntimeLoop {
 
       let completion;
       try {
-        completion = await this.glm.complete(ctx.messages, this.registry.getModelVisibleTools().filter(tool => this.toolAvailable(tool.function.name)));
+        const tools = conversational ? [] : this.registry.getModelVisibleTools()
+          .filter(tool => this.toolAvailable(tool.function.name));
+        completion = await this.glm.complete(ctx.messages, tools);
       } catch (error) {
         if (ctx.cancelled) return;
         const message = error instanceof Error ? error.message : "Chat provider failed.";
@@ -308,25 +325,38 @@ export class AgentRuntimeLoop {
         return;
       }
 
+      if (ctx.cancelled) return;
+
+      if (conversational) {
+        const reply = completion.toolCalls.length || !completion.content.trim()
+          ? "Hi! How can I help?"
+          : completion.content.trim();
+        await this.finishTask(ctx, reply);
+        return;
+      }
+
       // No tool calls => final assistant summary
       if (completion.toolCalls.length === 0) {
-        const finalSummary = completion.content.trim() || "Task finished.";
+        if (!completion.content.trim()) ctx.unresolved.push("The model returned an empty reply.");
+        const finalSummary = completion.content.trim() || "The model returned an empty reply. Please try again.";
         await this.finishTask(ctx, finalSummary);
         return;
       }
 
+      // Process one proposal per turn so an approval never leaves sibling calls unanswered.
+      const proposals = completion.toolCalls.slice(0, 1);
       // Record assistant tool-call turn (strictly without reasoning_content)
       ctx.messages.push({
         role: "assistant",
         content: completion.content || "",
-        tool_calls: completion.toolCalls.map((tc) => ({
+        tool_calls: proposals.map((tc) => ({
           id: tc.id,
           type: "function",
           function: { name: tc.name, arguments: JSON.stringify(tc.args) },
         })),
       });
 
-      for (const proposal of completion.toolCalls) {
+      for (const proposal of proposals) {
         if (ctx.cancelled) return;
         const planned = buildPlannedStep(proposal, this.registry);
         const stepId = `step_${randomUUID()}`;
@@ -393,9 +423,18 @@ export class AgentRuntimeLoop {
     if (step.tool.startsWith("browser_") && this.browserProfile) {
       step.args = { ...step.args, profile: this.browserProfile() };
     }
+    const argsError = this.registry.validateProposal(step.tool, step.args ?? {});
+    const duplicate = reg?.manifest.sideEffect && ctx.steps.some(previous => {
+      if (previous === step || previous.tool !== step.tool || previous.status !== "done") return false;
+      if (step.tool === "gmail_send_draft") return previous.args?.draftId === step.args?.draftId;
+      return computeArgsHash(previous.args ?? {}) === computeArgsHash(step.args ?? {});
+    });
     const gateDecision = !this.toolAvailable(step.tool)
       ? { outcome: "deny" as const, code: "PRIVACY_MODE", reason: "This tool is unavailable in Privacy Mode." }
-      : await this.gate.evaluate({
+      : argsError || duplicate
+        ? { outcome: "deny" as const, code: "INVALID_PROPOSAL",
+            reason: argsError ?? "This exact action already completed in the current task." }
+        : await this.gate.evaluate({
       taskId: ctx.taskId,
       stepId: step.stepId,
       server: step.server,
@@ -657,6 +696,7 @@ export class AgentRuntimeLoop {
     if (!data || typeof data !== "object") return refs;
     const obj = data as Record<string, unknown>;
     if (typeof obj.draftId === "string") refs.draftId = obj.draftId;
+    if (typeof obj.eventId === "string") refs.eventId = obj.eventId;
     if (typeof obj.messageId === "string") refs.messageId = obj.messageId;
     if (typeof obj.folderPath === "string") refs.folderPath = obj.folderPath;
     if (typeof obj.path === "string") refs.path = obj.path;

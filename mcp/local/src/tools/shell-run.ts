@@ -87,9 +87,15 @@ export async function runShell(
     maxOutputBytes,
     env: ctx.env,
   });
+  if (outcome.exitCode !== 0 || outcome.timedOut) {
+    throw new LocalToolError("output_error", outcome.timedOut
+      ? "The command timed out."
+      : outcome.exitCode === null ? "The command did not finish." : "The command exited with code " + outcome.exitCode + ".");
+  }
   return {
     ok: true,
     tool: "shell_run_restricted",
+    untrusted: true,
     commandId: entry.id,
     cwd,
     exitCode: outcome.exitCode,
