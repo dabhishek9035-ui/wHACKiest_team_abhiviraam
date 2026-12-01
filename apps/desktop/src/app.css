@@ -299,33 +299,59 @@ button:disabled { cursor: not-allowed; opacity: .5; }
   opacity: 0.45;
 }
 
-.formatted-reply {
-  min-width: 0;
-  overflow-wrap: anywhere;
+/* ---- Pengu Meets Pengu: Friends panel, cards, pet bubble ---- */
+.tab-badge { display: inline-block; min-width: 16px; margin-left: 5px; padding: 0 4px; border-radius: 999px; background: #fb923c; color: #1b1206; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
+.peer-panel { display: flex; flex-direction: column; gap: 12px; }
+.peer-panel h4 { margin: 0 0 6px; font-size: 13px; color: #c7d4e4; text-transform: uppercase; letter-spacing: .04em; }
+.peer-panel h5 { margin: 6px 0; font-size: 13px; }
+.peer-panel p { margin: 0; }
+.peer-panel input, .peer-panel select, .peer-panel textarea { box-sizing: border-box; width: 100%; border-radius: 8px; border: 1px solid rgba(255,255,255,.2); background: rgba(0,0,0,.25); color: inherit; padding: 6px 8px; font: inherit; }
+.peer-panel label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: #c7d4e4; }
+.peer-panel button { border: 1px solid rgba(255,255,255,.25); background: #293951; color: #f1f5fb; border-radius: 8px; padding: 5px 10px; }
+.peer-panel button.peer-quiet { background: transparent; border-color: rgba(255,255,255,.15); color: #c7d4e4; }
+.peer-panel small { color: #aebed3; font-size: 12px; }
+.peer-card { padding: 10px; border-radius: 10px; background: #1d2a3d; border: 1px solid #fb923c; display: flex; flex-direction: column; gap: 8px; }
+.peer-card header, .peer-card footer { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.peer-card footer { align-items: flex-end; }
+.peer-question { font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px; border-radius: 8px; background: rgba(0,0,0,.25); }
+.peer-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.peer-options button { flex: 1 1 auto; overflow-wrap: anywhere; }
+.peer-friends, .peer-outgoing { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.peer-friends li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.peer-friends li > span:nth-child(2) { flex: 1; }
+.peer-outgoing li { display: flex; flex-direction: column; padding: 7px 9px; border-radius: 8px; background: rgba(255,255,255,.06); overflow-wrap: anywhere; }
+.peer-dot { width: 9px; height: 9px; border-radius: 50%; background: #64748b; }
+.peer-dot.on { background: #4ade80; }
+.peer-form, .peer-pair form { display: flex; flex-direction: column; gap: 6px; }
+.peer-option-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.peer-pair summary { cursor: pointer; color: #c7d4e4; }
+.peer-invite { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; padding: 8px; border-radius: 8px; background: rgba(251,146,60,.1); border: 1px dashed #fb923c; }
+.peer-invite textarea { font-family: Consolas, monospace; font-size: 12px; resize: none; }
+.peer-bubble { max-width: 200px; margin-bottom: 4px; padding: 5px 9px; border-radius: 12px; border: 1px solid #fb923c; background: rgba(17,24,39,.92); color: #ffe4cc; font-size: 12px; }
+.peer-bubble:focus-visible { outline: 2px solid #a9d5ff; outline-offset: 2px; }
+
+/* Pengu Meets Pengu, Part 4: walks. Only real peer events change these classes. */
+.pet-stack { position: relative; }
+.pet-stack .pet-hit { transition: transform 1.6s ease-in-out, opacity 1.6s ease-in-out; }
+.pet-stack.walk-leaving .pet-hit { transform: translateX(160px); opacity: 0; animation: pengu-step .4s steps(2) infinite; }
+.pet-stack.walk-away .pet-hit { transform: translateX(160px); opacity: 0; pointer-events: none; }
+.pet-stack.walk-returning .pet-hit { animation: pengu-walk-home 1.6s ease-in-out both; }
+.walk-note { max-width: 200px; margin: 0 0 4px; padding: 4px 8px; border-radius: 10px; background: rgba(17,24,39,.88); color: #e5f1ff; font-size: 12px; text-align: center; }
+.visitor { position: absolute; bottom: 0; left: -6px; width: 72px; display: flex; flex-direction: column; align-items: center; pointer-events: none; }
+.visitor img { width: 64px; height: 64px; image-rendering: pixelated; transform: scaleX(-1); filter: hue-rotate(150deg) saturate(1.3); }
+.visitor-tag { font-size: 10px; color: #ffe4cc; background: rgba(17,24,39,.85); border-radius: 6px; padding: 1px 5px; }
+.pet-stack.visitor-arriving .visitor { animation: visitor-in 1.6s ease-out both; }
+.pet-stack.visitor-leaving .visitor { animation: visitor-out 1.6s ease-in both; }
+@keyframes pengu-step { 50% { margin-top: -3px; } }
+@keyframes pengu-walk-home { from { transform: translateX(160px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes visitor-in { from { transform: translateX(-120px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes visitor-out { from { transform: none; opacity: 1; } to { transform: translateX(-120px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .pet-stack .pet-hit, .pet-stack.walk-leaving .pet-hit, .pet-stack.walk-returning .pet-hit,
+  .pet-stack.visitor-arriving .visitor, .pet-stack.visitor-leaving .visitor { transition: none; animation: none; }
 }
-.formatted-reply > :first-child { margin-top: 0; }
-.formatted-reply > :last-child { margin-bottom: 0; }
-.formatted-reply h1, .formatted-reply h2, .formatted-reply h3,
-.formatted-reply h4, .formatted-reply h5, .formatted-reply h6 {
-  font-size: 1.1em;
-  line-height: 1.3;
-  margin: .8em 0 .35em;
-}
-.formatted-reply p { white-space: pre-line; }
-.formatted-reply ul, .formatted-reply ol {
-  margin: .45em 0;
-  padding-inline-start: 1.5em;
-}
-.formatted-reply li + li { margin-top: .25em; }
-.formatted-reply code, .formatted-reply pre {
-  background: #101826;
-  border-radius: 4px;
-}
-.formatted-reply code { padding: .12em .25em; }
-.formatted-reply pre { padding: .6em; overflow-x: auto; white-space: pre; }
-.formatted-reply pre code { padding: 0; }
-.formatted-reply blockquote {
-  margin-inline: 0;
-  padding-inline-start: .75em;
-  border-inline-start: 2px solid #859ab5;
-}
+
+/* Part 5: meet and nudge */
+.peer-kinds { display: flex; gap: 10px; font-size: 12px; }
+.peer-kinds label { display: inline-flex; align-items: center; gap: 4px; }
+.peer-decline { opacity: .85; border-style: dashed; }

@@ -12,7 +12,10 @@ import { PENGU_DEFAULT_SRC, resolvePetSprite } from "../state/petAssets";
 import { getPetState, subscribePetState, type PetState } from "../state/store";
 import { Composer } from "./Composer";
 import { DOUBLE_TAP_MS, resolvePointerRelease, isDrag, type Point } from "./petGesture";
-import { Workspace } from "./Workspace";
+import { Workspace, type Tab } from "./Workspace";
+import { openCards } from "../state/peers";
+import { usePeerWalk } from "../state/usePeerWalk";
+import { awayLine, newsLine } from "../state/walk";
 import { useAgent } from "../state/useAgent";
 
 export type PetPanel = "pet" | "composer" | "workspace";
@@ -61,6 +64,7 @@ export function PetWindow() {
   const agent = useAgent();
   const persistence = useMemo(() => createTauriAvatarPersistence(), []);
   const [panel, setPanel] = useState<PetPanel>("pet");
+  const [workspaceTab, setWorkspaceTab] = useState<Tab>("Chat");
   const [customAvatarSrc, setCustomAvatarSrc] = useState<string | null>(null);
   const [avatarNotice, setAvatarNotice] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -140,6 +144,7 @@ export function PetWindow() {
     if (release === "double") {
       clearTimer(singleTimer);
       lastTapAt.current = null;
+      setWorkspaceTab("Chat");
       show("workspace");
       return;
     }
@@ -162,6 +167,10 @@ export function PetWindow() {
   }
 
   const displayedPetSrc = resolvePetSprite(petState, customAvatarSrc, isDragging);
+  const waitingCards = openCards(agent.peers);
+  const walk = usePeerWalk(agent.peers);
+  const away = awayLine(walk);
+  const news = newsLine(walk);
 
   return (
     <div className={`pet-shell panel-${panel}`}>
@@ -180,11 +189,19 @@ export function PetWindow() {
           events={agent.events}
           send={agent.send}
           status={agent.status}
+          peers={agent.peers}
+          initialTab={workspaceTab}
         />
       ) : null}
-      <div className={`pet-stack state-${petState}`}>
+      <div className={`pet-stack state-${petState} walk-${walk.pet} visitor-${walk.visitor}`}>
         <StatusBadge state={petState} />
         {avatarNotice ? <p className="avatar-notice">{avatarNotice}</p> : null}
+        {panel === "pet" && (away || news) ? <p className="walk-note" role="status">{away ?? news}</p> : null}
+        {panel === "pet" && waitingCards.length ? (
+          <button type="button" className="peer-bubble" onClick={() => { setWorkspaceTab("Friends"); show("workspace"); }}>
+            {waitingCards.length === 1 ? `${waitingCards[0]!.from}'s Pengu has a question` : `${waitingCards.length} requests from friends`}
+          </button>
+        ) : null}
         <button
           type="button"
           className="pet-hit"
@@ -196,6 +213,12 @@ export function PetWindow() {
         >
           <img src={displayedPetSrc} alt="" draggable={false} />
         </button>
+        {panel === "pet" && walk.guest && walk.visitor !== "none" ? (
+          <div className="visitor" aria-label={`${walk.guest.from}'s Pengu is visiting`}>
+            <img src={PENGU_DEFAULT_SRC} alt="" draggable={false} />
+            <span className="visitor-tag">{walk.guest.from}</span>
+          </div>
+        ) : null}
       </div>
     </div>
   );

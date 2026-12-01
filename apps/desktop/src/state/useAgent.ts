@@ -2,6 +2,7 @@
 // purpose: shared event stream and task state for every desktop panel.
 import { useCallback, useEffect, useState } from "react";
 import { pendingApproval } from "./pendingApproval";
+import { EMPTY_PEERS, reducePeers, type PeerView } from "./peers";
 import { applyServerMessage } from "./store";
 import { createAgentTransport, type ClientEvent, type ConnectionState, type ServerEvent } from "./wsClient";
 
@@ -9,25 +10,29 @@ export function useAgent() {
   const [events, setEvents] = useState<ServerEvent[]>([]);
   const [status, setStatus] = useState<ConnectionState>("connecting");
   const [send, setSend] = useState<((event: ClientEvent) => void) | null>(null);
+  // Kept apart from the 200-event window so a card never scrolls away.
+  const [peers, setPeers] = useState<PeerView>(EMPTY_PEERS);
   useEffect(() => {
     let active = true;
     let transport: Awaited<ReturnType<typeof createAgentTransport>> | null = null;
     void createAgentTransport((event) => {
       if (!active) return;
       applyServerMessage(event);
+      if (event.type.startsWith("peer.")) setPeers(old => reducePeers(old, event));
       setEvents(old => {
         const next = { ...event, receivedAt: Date.now() };
-        const isSnapshot = (value: ServerEvent) => value.type === "settings.state" || value.type === "google.auth.status";
-        const history = old.filter(previous => !isSnapshot(event) ||
-          previous.type !== event.type || previous.service !== event.service);
-        const recent = new Set(history.filter(previous => !isSnapshot(previous)).slice(-198));
-        return [...history.filter(previous => isSnapshot(previous) || recent.has(previous)), next];
+        const history = event.type === "settings.state" ? old.filter(e => e.type !== "settings.state") : old;
+        const recent = history.slice(-198);
+        const settings = history.find(e => e.type === "settings.state");
+        if (settings && !recent.includes(settings)) recent.unshift(settings);
+        return [...recent, next];
       });
     }, setStatus).then((value) => {
       if (!active) return value.close();
       transport = value;
       setSend(() => (event: ClientEvent) => value.send(event));
       value.send({ type: "task.list.request", filter: "pending" });
+      value.send({ type: "peer.list.request" });
     });
     return () => { active = false; transport?.close(); };
   }, []);
@@ -46,5 +51,5 @@ export function useAgent() {
     const timer = window.setTimeout(() => refresh(value => value + 1), delay);
     return () => window.clearTimeout(timer);
   }, [approval]);
-  return { events, approval, status, send: sendEvent };
+  return { events, approval, status, send: sendEvent, peers };
 }
