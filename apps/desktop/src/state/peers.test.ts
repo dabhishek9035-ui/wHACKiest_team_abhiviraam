@@ -22,6 +22,8 @@ describe("peer state", () => {
     const v = run([LIST, CARD, CARD]);
     expect(v.cards).toHaveLength(1);
     expect(v.cards[0]).toMatchObject({ from: "Riya", question: "Pizza or dosa?", options: ["Pizza", "Dosa"] });
+    expect(v.chatMessages).toHaveLength(1);
+    expect(v.chatMessages[0]).toMatchObject({ direction: "incoming", from: "Riya", question: "Pizza or dosa?" });
     expect(v.moment).toMatchObject({ kind: "visitor", requestId: "r1" });
     expect(run([{ type: "peer.closed", requestId: "r1", reason: "answered" }], v).cards).toHaveLength(0);
   });
@@ -48,12 +50,14 @@ describe("peer state", () => {
       request: { question: "Free at 4?", options: ["Yes", "No"] } };
     let v = run([LIST, sent]);
     expect(v.outgoing[0]).toMatchObject({ id: "m1", status: "sent", question: "Free at 4?" });
+    expect(v.chatMessages[0]).toMatchObject({ direction: "outgoing", to: "Riya", question: "Free at 4?" });
     expect(v.moment).toBeUndefined(); // "sent" means only that the relay took it
     v = run([{ type: "peer.delivery", peerId: "p1", to: "Riya", id: "m1", status: "received" }], v);
     expect(v.outgoing[0]!.status).toBe("received");
     expect(v.moment).toMatchObject({ kind: "left", id: "m1", to: "Riya" });
     v = run([{ type: "peer.answered", untrusted: true, peerId: "p1", from: "Riya", requestId: "m1", kind: "ask", choice: 0, answer: "Yes" }], v);
     expect(v.outgoing[0]).toMatchObject({ status: "answered", answer: "Yes" });
+    expect(v.chatMessages[0]).toMatchObject({ status: "answered", answer: "Yes", result: "Riya answered: Yes" });
     expect(v.moment).toMatchObject({ kind: "answered", id: "m1", answer: "Yes" });
     // a late receipt does not undo "answered"
     v = run([{ type: "peer.delivery", peerId: "p1", to: "Riya", id: "m1", status: "received" }], v);
@@ -61,8 +65,16 @@ describe("peer state", () => {
   });
 
   it("ignores the delivery of our own answers (cards close via peer.closed)", () => {
-    const v = run([LIST, { type: "peer.delivery", peerId: "p1", to: "Riya", id: "m2", status: "sent", replyTo: "r1" }]);
+    const v = run([
+      LIST,
+      CARD,
+      { type: "peer.delivery", peerId: "p1", to: "Riya", id: "m2", status: "sent", replyTo: "r1", answer: "Dosa" },
+      { type: "peer.delivery", peerId: "p1", to: "Riya", id: "m2", status: "received" },
+    ]);
     expect(v.outgoing).toHaveLength(0);
+    expect(v.chatMessages).toHaveLength(2);
+    expect(v.chatMessages[1]).toMatchObject({ direction: "reply", to: "Riya", answer: "Dosa", status: "received" });
+    expect(v.moment).toMatchObject({ kind: "left", id: "m2", to: "Riya" });
   });
 
   it("keeps the invite string only from peer.invite", () => {

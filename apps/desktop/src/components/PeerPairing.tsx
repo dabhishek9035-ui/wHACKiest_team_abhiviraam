@@ -131,6 +131,17 @@ export function PeerPairing({ peers, events, send }: Props) {
         </form>
       ) : null}
 
+      {peers.invite?.invite ? (
+        <div className="peer-invite">
+          <h4>Your invite for {peers.invite.label}</h4>
+          <p>Share it directly; anyone with it can pair as them.</p>
+          <textarea readOnly rows={3} value={peers.invite.invite} onFocus={(e) => e.currentTarget.select()} />
+          <button type="button" onClick={() => void navigator.clipboard?.writeText(peers.invite?.invite ?? "").then(() => setCopied(true), () => setCopied(false))}>
+            {copied ? "Copied" : "Copy invite"}
+          </button>
+        </div>
+      ) : null}
+
       <details className="peer-pair" open={peers.friends.length === 0}>
         <summary>Pair with a friend</summary>
         <form onSubmit={(e) => {
@@ -144,15 +155,6 @@ export function PeerPairing({ peers, events, send }: Props) {
           <label>Friend's name<input value={inviteName} maxLength={40} onChange={(e) => setInviteName(e.target.value)} placeholder="Riya" /></label>
           <button type="submit" disabled={!relayUrl.trim() || !inviteName.trim()}>Create invite</button>
         </form>
-        {peers.invite?.invite ? (
-          <div className="peer-invite">
-            <p>Send this to {peers.invite.label} directly (chat, in person). Anyone with it can pair as them.</p>
-            <textarea readOnly rows={3} value={peers.invite.invite} onFocus={(e) => e.currentTarget.select()} />
-            <button type="button" onClick={() => void navigator.clipboard?.writeText(peers.invite?.invite ?? "").then(() => setCopied(true), () => setCopied(false))}>
-              {copied ? "Copied" : "Copy invite"}
-            </button>
-          </div>
-        ) : null}
         <form onSubmit={(e) => {
           e.preventDefault();
           send({ type: "peer.invite.accept", invite: pasted.trim(), label: joinName.trim() });

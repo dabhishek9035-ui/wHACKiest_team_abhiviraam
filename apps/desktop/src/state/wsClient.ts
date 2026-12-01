@@ -25,6 +25,15 @@ export async function createAgentTransport(
   let retryTimer = 0;
   let retry = 0;
   const backlog: ClientEvent[] = [];
+  let peerListTimer = 0;
+  const requestFriends = () => {
+    window.clearTimeout(peerListTimer);
+    socket?.send(JSON.stringify({ type: "peer.list.request" }));
+    peerListTimer = window.setTimeout(() => onEvent({
+      type: "peer.list", enabled: false, friends: [],
+      reason: "The agent did not return the Friends list. Restart the agent from the updated checkout and reopen Friends.",
+    }), 10000);
+  };
   const connect = async () => {
     if (stopped) return;
     onStatus(retry ? "reconnecting" : "connecting");
@@ -37,12 +46,13 @@ export async function createAgentTransport(
         retry = 0;
         onStatus("connected");
         socket?.send(JSON.stringify({ type: "settings.request" }));
-        socket?.send(JSON.stringify({ type: "peer.list.request" }));
+        requestFriends();
         while (backlog.length) socket?.send(JSON.stringify(backlog.shift()));
       };
       socket.onmessage = (message) => {
         try {
           const event = JSON.parse(String(message.data)) as ServerEvent;
+          if (event?.type === "peer.list") window.clearTimeout(peerListTimer);
           if (event && typeof event.type === "string") onEvent(event);
         } catch { onEvent({ type: "error", code: "bad_event", message: "The agent sent an unreadable event." }); }
       };
@@ -51,6 +61,7 @@ export async function createAgentTransport(
     } catch { scheduleReconnect(); }
   };
   const scheduleReconnect = () => {
+    window.clearTimeout(peerListTimer);
     if (stopped || retryTimer) return;
     onStatus("offline");
     retry++;
@@ -59,10 +70,14 @@ export async function createAgentTransport(
   void connect();
   return {
     send(event) {
+      if (event.type === "peer.list.request") {
+        if (socket?.readyState === WebSocket.OPEN) requestFriends();
+        return;
+      }
       if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(event));
       else if (event.type === "settings.update") onEvent({ type: "error", code: "SETTINGS_ERROR", message: "Disconnected. Reconnect to change settings." });
       else if (backlog.length < 50) backlog.push(event);
     },
-    close() { stopped = true; window.clearTimeout(retryTimer); socket?.close(); },
+    close() { stopped = true; window.clearTimeout(peerListTimer); window.clearTimeout(retryTimer); socket?.close(); },
   };
 }

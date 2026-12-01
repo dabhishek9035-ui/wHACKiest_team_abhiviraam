@@ -57,7 +57,7 @@ export function createMockPeers(emit: Emit) {
           const answer = event.decline ? "Decline" : event.kind === "nudge" ? "On it" : `option ${Number(event.choice) + 1}`;
           askApproval({ title: "Reply to Riya", args: { peer: "Riya", type: event.kind, answer },
             impact: "Riya's Pengu will receive this answer. Only the text shown here is sent.", reversible: false }, () => {
-            emit({ type: "peer.delivery", peerId: event.peerId, to: "Riya", id: id(), status: "sent", kind: event.kind, replyTo: requestId }, 200);
+            emit({ type: "peer.delivery", peerId: event.peerId, to: "Riya", id: id(), status: "sent", kind: event.kind, replyTo: requestId, answer }, 200);
             emit({ type: "peer.closed", requestId, reason: "answered" }, 250);
           });
           return true;
