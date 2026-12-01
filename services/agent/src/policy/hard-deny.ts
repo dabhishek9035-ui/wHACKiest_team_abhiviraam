@@ -114,7 +114,7 @@ export function evaluateHardDeny(ctx: HardDenyContext): HardDenyResult {
   }
 
   // 5. Reject dangerous URL schemes in browser_open_url.
-  if (ctx.tool === "browser_open_url") {
+  if (ctx.tool === "browser_open_url" || ctx.tool === "browser_navigate") {
     const url = typeof ctx.args.url === "string" ? ctx.args.url.trim() : "";
     if (!/^https?:\/\//i.test(url)) {
       return {

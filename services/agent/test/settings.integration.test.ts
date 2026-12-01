@@ -81,6 +81,17 @@ test("desktop settings control live agent approvals, scoped folder creation, lan
     assert.ok(browser.type === "approval.requested");
     assert.deepEqual(browser.preview.args, { url: "https://example.com", profile: "Profile 2" });
     await exchange({ type: "approval.decision", approvalId: browser.approvalId, decision: "deny" }, "task.finished");
+    for (const [name, args] of [
+      ["browser_switch_tab", { tabId: 9 }],
+      ["browser_navigate", { tabId: 9, url: "https://example.com" }],
+      ["browser_search", { query: "Chrome docs" }],
+    ] as const) {
+      proposal = { name, arguments: JSON.stringify({ ...args, profile: "Default" }) };
+      const preview = await ask("approval.requested");
+      assert.ok(preview.type === "approval.requested");
+      assert.deepEqual(preview.preview.args, { ...args, profile: "Profile 2" });
+      await exchange({ type: "approval.decision", approvalId: preview.approvalId, decision: "deny" }, "task.finished");
+    }
     await update({ permissionMode: "full" });
     const manifest = agent.registry.getTool("browser_open_url")!.manifest;
     const input = { taskId: "t", stepId: "s", server: "local", tool: manifest.name, manifestEntry: manifest };

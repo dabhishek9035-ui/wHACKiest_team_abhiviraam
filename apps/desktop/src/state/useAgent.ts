@@ -1,6 +1,7 @@
 // owner: M2
 // purpose: shared event stream and task state for every desktop panel.
 import { useCallback, useEffect, useState } from "react";
+import { pendingApproval } from "./pendingApproval";
 import { applyServerMessage } from "./store";
 import { createAgentTransport, type ClientEvent, type ConnectionState, type ServerEvent } from "./wsClient";
 
@@ -30,6 +31,20 @@ export function useAgent() {
     });
     return () => { active = false; transport?.close(); };
   }, []);
-  const sendEvent = useCallback((event: ClientEvent) => send?.(event), [send]);
-  return { events, status, send: sendEvent };
+  const sendEvent = useCallback((event: ClientEvent) => {
+    if (!send) return;
+    send(event);
+    if (event.type === "approval.decision") {
+      setEvents(old => [...old, { type: event.type, approvalId: event.approvalId }]);
+    }
+  }, [send]);
+  const [, refresh] = useState(0);
+  const approval = pendingApproval(events, Date.now());
+  useEffect(() => {
+    if (!approval) return;
+    const delay = Math.max(0, Date.parse(String(approval.expiresAt)) - Date.now());
+    const timer = window.setTimeout(() => refresh(value => value + 1), delay);
+    return () => window.clearTimeout(timer);
+  }, [approval]);
+  return { events, approval, status, send: sendEvent };
 }

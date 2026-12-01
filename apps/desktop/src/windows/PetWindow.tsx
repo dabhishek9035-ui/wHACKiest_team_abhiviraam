@@ -165,9 +165,10 @@ export function PetWindow() {
 
   return (
     <div className={`pet-shell panel-${panel}`}>
-      {panel === "composer" ? <Composer onReview={() => show("workspace")} onClose={() => show("pet")} send={agent.send} events={agent.events} /> : null}
+      {panel === "composer" ? <Composer approval={agent.approval} onReview={() => show("workspace")} onClose={() => show("pet")} send={agent.send} events={agent.events} /> : null}
       {panel === "workspace" ? (
         <Workspace
+          approval={agent.approval}
           onClose={() => show("pet")}
           defaultAvatarSrc={PENGU_DEFAULT_SRC}
           appliedAvatarSrc={customAvatarSrc ?? PENGU_DEFAULT_SRC}

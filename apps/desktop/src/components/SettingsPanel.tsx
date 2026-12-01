@@ -20,12 +20,12 @@ export function SettingsPanel({ events, send, status }: Props) {
       <option value="manual">Manual Approval</option><option value="smart">Smart Access</option><option value="full">Full Access</option>
     </select></label>
     <p>{settings.permissionMode === "manual" ? "Review each state-changing action. Scoped reads can proceed." :
-      settings.permissionMode === "smart" ? "Scoped folder creation and email drafts can proceed. Opening apps and URLs requires approval." :
+      settings.permissionMode === "smart" ? "Scoped folder creation and email drafts can proceed. Opening apps, searching the web, and changing tabs or pages require approval." :
       "Scoped routine actions can proceed. Sending email and running restricted commands still require approval."}</p>
     <label>Interaction language<select value={settings.language} onChange={e => change({ language: e.target.value })}>
       {Object.entries(languages).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
     </select></label>
-    <label>Chrome profile for opening links<select value={settings.browserProfile} onChange={e => change({ browserProfile: e.target.value })}>
+    <label>Chrome profile<select value={settings.browserProfile} onChange={e => change({ browserProfile: e.target.value })}>
       {!profiles.includes(settings.browserProfile) && <option disabled>{settings.browserProfile}</option>}
       {profiles.map(profile => <option key={profile}>{profile}</option>)}
     </select></label>

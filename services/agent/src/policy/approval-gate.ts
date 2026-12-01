@@ -155,7 +155,7 @@ export class PolicyApprovalGate {
     // Apply autonomy preferences only after hard restrictions and scope checks.
     const mode = this.permissionMode();
     const reviewRoutine = !classification.requiresApproval && classification.riskClass === "ROUTINE" &&
-      (mode === "manual" || (mode === "smart" && ["browser_open_url", "app_launch"].includes(input.tool)));
+      (mode === "manual" || (mode === "smart" && (input.tool.startsWith("browser_") || input.tool === "app_launch")));
     if (!classification.requiresApproval && !reviewRoutine) {
       return {
         outcome: "allow",

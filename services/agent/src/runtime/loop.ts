@@ -181,7 +181,7 @@ export class AgentRuntimeLoop {
       return;
     }
 
-    if (step.tool === "browser_open_url" && this.browserProfile && step.args?.profile !== this.browserProfile()) {
+    if (step.tool.startsWith("browser_") && this.browserProfile && step.args?.profile !== this.browserProfile()) {
       await this.finishTask(ctx, "Browser profile changed. Request a fresh browser action.", { paused: true });
       return;
     }
@@ -369,7 +369,7 @@ export class AgentRuntimeLoop {
     toolCallId: string
   ): Promise<boolean> {
     const reg = this.registry.getTool(step.tool);
-    if (step.tool === "browser_open_url" && this.browserProfile) {
+    if (step.tool.startsWith("browser_") && this.browserProfile) {
       step.args = { ...step.args, profile: this.browserProfile() };
     }
     const gateDecision = await this.gate.evaluate({

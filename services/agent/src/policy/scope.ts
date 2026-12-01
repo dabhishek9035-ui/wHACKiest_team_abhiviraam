@@ -69,7 +69,7 @@ export function checkScope(
     }
   }
 
-  if (manifest.name === "browser_open_url") {
+  if (manifest.name === "browser_open_url" || manifest.name === "browser_navigate") {
     const rawUrl = typeof args.url === "string" ? args.url : "";
     try {
       const parsed = new URL(rawUrl);

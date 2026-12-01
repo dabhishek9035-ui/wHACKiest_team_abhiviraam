@@ -153,7 +153,17 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .request-form { display: flex; flex-direction: column; gap: 6px; }
 .request-form textarea { resize: vertical; border-radius: 8px; border: 1px solid rgba(255,255,255,.2); background: rgba(0,0,0,.25); color: inherit; padding: 8px; }
 .request-actions, .modal-actions { display: flex; gap: 7px; flex-wrap: wrap; }
-.request-actions button, .modal-actions button { border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.08); border-radius: 8px; padding: 6px 10px; }
+.request-actions button { border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.08); border-radius: 8px; padding: 6px 10px; }
+.approval-review, .modal-actions button {
+  background: #293951;
+  color: #f1f5fb;
+  border: 1px solid #859ab5;
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+.approval-review:hover, .modal-actions button:enabled:hover { background: #394f6d; }
+.approval-review:focus-visible, .modal-actions button:focus-visible { outline: 2px solid #a9d5ff; outline-offset: 2px; }
+.modal-actions button:disabled { background: #242d3b; color: #adb9c9; border-color: #596678; opacity: 1; }
 .timeline-title { display: flex; justify-content: space-between; gap: 8px; text-transform: capitalize; }
 .timeline-item small { color: #bac8dc; }
 .task-card h3 { margin: 0 0 6px; font-size: 14px; }

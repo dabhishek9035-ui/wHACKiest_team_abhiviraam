@@ -2,6 +2,18 @@
 
 Pengu is a Windows desktop companion with a React/Tauri interface and a local Node agent. The agent connects to Sarvam for chat and ElevenLabs for speech, and starts Gmail and local tools as MCP stdio children. The policy gate checks permissions and requires exact-action approval for consequential operations such as sending a Gmail draft.
 
+## Chrome session setup (Windows)
+
+Choose the Chrome profile in Pengu's Workspace → Settings. In that profile, `chrome://version` shows the **Profile Path**. Use its last directory name when running the installer from the repository root:
+
+```powershell
+node browser/chrome/setup.mjs "Default"
+```
+
+In the same profile open `chrome://extensions`, enable **Developer mode**, select **Load unpacked**, and choose the extension directory printed by the installer. Keep that directory on disk. Install each generated extension only in its matching profile. To update it, rerun setup and click **Reload** on the extension. The installer registers a native host for the current Windows user and stores its files under `%LOCALAPPDATA%\Pengu\Chrome\<profile>`.
+
+Try “find my open Wikipedia tab,” “switch to it,” “read the current page,” “go to this URL in that tab,” or “search the web for the Chrome extension documentation.” Search opens Google results. Page reads return rendered text and links from the main document. Chrome site-access permissions govern what the extension can read. Web content is passed to the agent as untrusted data. Smart Access prompts before switching tabs, navigating, or starting a web search.
+
 ## Requirements
 
 - Windows 10 or 11 and PowerShell.
@@ -33,7 +45,7 @@ Edit `.env` locally. Never commit it or paste its values into chat.
 | `GOOGLE_CLIENT_ID` | Google OAuth Desktop client ID for Gmail. |
 | `GOOGLE_CLIENT_SECRET` | Google OAuth Desktop client secret. |
 | `PENGU_LOG_LEVEL` | Optional log level: `error`, `warn`, `info`, or `debug`. |
-| `PENGU_LOCAL_MCP_CONFIG` | Optional override for the local MCP config directory. |
+| `PENGU_LOCAL_MCP_CONFIG` | Optional local MCP config directory. Relative paths resolve from the repository root. A blank value uses the bundled config. |
 
 The app does not automatically import `.env`. Load it into each PowerShell terminal that starts Pengu. This helper supports simple `KEY=value` lines and matching single or double quotes:
 

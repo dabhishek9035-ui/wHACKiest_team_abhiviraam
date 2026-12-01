@@ -40,6 +40,16 @@ export function summarizeToolProposal(
       return `List directory ${String(args.path ?? "")}`;
     case "fs_create_folder":
       return `Create folder ${String(args.path ?? "")}`;
+    case "browser_list_tabs":
+      return "Find matching Chrome tabs";
+    case "browser_read_page":
+      return "Read visible text and links from the Chrome page";
+    case "browser_switch_tab":
+      return `Switch to Chrome tab ${args.tabId}`;
+    case "browser_navigate":
+      return `Navigate Chrome tab ${args.tabId} to ${args.url}`;
+    case "browser_search":
+      return `Search Google for ${args.query}`;
     case "browser_open_url":
       return `Open URL ${String(args.url ?? "")} in Chrome`;
     case "app_launch":

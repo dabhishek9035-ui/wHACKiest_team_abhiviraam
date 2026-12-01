@@ -85,6 +85,7 @@ beforeEach(() => {
   now = Date.now();
   core = createLocalServerCore({
     config: makeConfig(sandbox, tmpRoot),
+    env: { ...process.env, LOCALAPPDATA: tmpRoot },
     allowlist: makeAllowlist(),
     secret,
     nowMs: () => now,
@@ -164,6 +165,17 @@ describe("fs_list_dir scoping", () => {
     const res = await core.callTool("fs_list_dir", { path: tmpRoot });
     expect(res.ok).toBe(false);
     expect(res.denied).toBe(true);
+  });
+});
+
+describe("Chrome session selection", () => {
+  it("reports a missing connector rather than reading a different profile", async () => {
+    const response = await core.callTool("browser_read_page", { profile: "Profile 2" });
+    expect(response.ok).toBe(false);
+    expect(response.message).toContain("Chrome profile Profile 2 is disconnected");
+    const invalid = await core.callTool("browser_list_tabs", { profile: "../Default" });
+    expect(invalid.ok).toBe(false);
+    expect(invalid.message).toContain("Invalid Chrome profile");
   });
 });
 
