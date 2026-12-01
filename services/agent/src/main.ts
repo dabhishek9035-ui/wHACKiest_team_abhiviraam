@@ -26,6 +26,7 @@ import { createGlmClient } from "./llm/glm-client.js";
 import { McpToolRegistry } from "./mcp/registry.js";
 import { PolicyApprovalGate } from "./policy/approval-gate.js";
 import type { ScopeConfig } from "./policy/scope.js";
+import { stagedInspection } from "./runtime/staged-inspection.js";
 import { AgentRuntimeLoop } from "./runtime/loop.js";
 import { PeerHub } from "./peer/hub.js";
 import { GoogleAuthorization } from "./google-authorization.js";
@@ -308,6 +309,8 @@ async function startServices(
       offlineTools.has(name));
   const runtime = new AgentRuntimeLoop({
     glm: { complete(messages, tools) {
+      const inspection = stagedInspection(messages, tools);
+      if (inspection) return Promise.resolve(inspection);
       const current = settings.current;
       const now = new Date();
       const timeContext = " Current date and time: " + now.toISOString() + ". System time zone: " +

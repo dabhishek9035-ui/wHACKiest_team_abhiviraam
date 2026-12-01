@@ -1,0 +1,5 @@
+#!/bin/sh
+if [ "$1" = "--inspect-staged" ]; then
+  exec node .githooks/classify.mjs --inspect-staged "$2"
+fi
+exec node .githooks/classify.mjs

@@ -87,6 +87,11 @@ export async function runShell(
     maxOutputBytes,
     env: ctx.env,
   });
+  if (entry.id === "git.staged" && (outcome.exitCode !== 0 || outcome.timedOut || outcome.truncated)) {
+    const reason = outcome.timedOut ? "Inspection timed out." : outcome.truncated ? "Inspection output exceeded the limit." :
+      outcome.stderr.split(/\r?\n/).find(line => /fatal:|repository folder|error:/i.test(line)) ?? "Git inspection failed.";
+    throw new LocalToolError("invalid_args", reason);
+  }
   return {
     ok: true,
     tool: "shell_run_restricted",
