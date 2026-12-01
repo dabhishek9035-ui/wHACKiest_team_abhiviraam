@@ -81,6 +81,7 @@ export class PeerHub {
   private polling = false;
   private friends: PeerFriend[] = [];
   private readonly open = new Map<string, PeerIncomingServerEvent>();
+  private readonly pendingReplies = new Map<string, string>();
 
   constructor(o: PeerHubOptions) {
     this.registry = o.registry;
@@ -191,6 +192,7 @@ export class PeerHub {
         if (!id || !["sent", "queued", "received", "failed"].includes(status)) return false;
         const replyTo = str(e.replyTo, 64);
         const request = e.request as Record<string, unknown> | undefined;
+        const answer = replyTo ? this.pendingReplies.get(replyTo) : undefined;
         this.emit({
           type: "peer.delivery",
           peerId,
@@ -200,8 +202,10 @@ export class PeerHub {
           kind: isKind(e.kind) ? e.kind : undefined,
           replyTo,
           request: request ? { question: str(request.question, 200), options: strs(request.options, 60, 4) } : undefined,
+          answer,
           reason: str(e.reason, 40),
         });
+        if (replyTo) this.pendingReplies.delete(replyTo);
         if (replyTo && (status === "sent" || status === "queued") && this.open.delete(replyTo)) {
           this.emit({ type: "peer.closed", requestId: replyTo, reason: "answered" });
         }
@@ -223,6 +227,7 @@ export class PeerHub {
     for (const [id, card] of this.open) {
       if (Date.parse(card.expiresAt) <= now) {
         this.open.delete(id);
+        this.pendingReplies.delete(id);
         this.emit({ type: "peer.closed", requestId: id, reason: "expired" });
       }
     }
@@ -329,6 +334,7 @@ export class PeerHub {
   async dismiss(requestId: string): Promise<void> {
     this.guard();
     await this.registry.invokeTool("peer_dismiss", { requestId });
+    this.pendingReplies.delete(requestId);
     if (this.open.delete(requestId)) this.emit({ type: "peer.closed", requestId, reason: "dismissed" });
   }
 
@@ -352,6 +358,12 @@ export class PeerHub {
       }
       payload = { choice };
     }
+    const answer = input.decline === true
+      ? "Declined"
+      : card.kind === "nudge"
+        ? "On it"
+        : card.options?.[input.choice ?? -1];
+    if (answer !== undefined) this.pendingReplies.set(input.requestId, answer.slice(0, 60));
     return this.runtime.handleDirectToolCall({
       // No peer text here: task requests and summaries can reach the model later as history.
       request: `Answer ${card.from}'s Pengu`,

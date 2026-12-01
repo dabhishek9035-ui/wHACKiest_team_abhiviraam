@@ -143,6 +143,8 @@ test("Part 3: ask by chat on A, card on B, answer on B with no model, answer arr
   const replyDone = await B.ui.waitFor("task.finished");
   assert.equal(replyDone.status, "completed");
   assert.match(replyDone.summary, /answer sent/);
+  const replyDelivery = await B.ui.waitFor("peer.delivery", (e) => e.replyTo === card.requestId && (e.status === "sent" || e.status === "queued"));
+  assert.equal(replyDelivery.answer, "Yes");
   await B.ui.waitFor("peer.closed", (e) => e.requestId === card.requestId && e.reason === "answered");
   assert.equal(modelCalls.length, callsBeforeReply, "answering a card must never call the model");
 

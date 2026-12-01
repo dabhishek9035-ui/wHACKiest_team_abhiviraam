@@ -122,6 +122,8 @@ export interface PeerDeliveryServerEvent {
   replyTo?: string;
   /** Your own request text, so the UI can show "Waiting for Riya: …". */
   request?: { question?: string; options?: string[] };
+  /** The locally approved answer on a reply delivery. */
+  answer?: string;
   reason?: string;
 }
 
