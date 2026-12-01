@@ -96,16 +96,20 @@ export class McpToolRegistry {
     return registered;
   }
 
-  async loadFromConfigFile(configPath: string): Promise<void> {
+  async loadFromConfigFile(configPath: string, capsuleFolder?: string): Promise<void> {
     const raw = await readFile(configPath, "utf8");
     const parsed = JSON.parse(raw) as ServersConfigFile;
     const baseDir = path.dirname(configPath);
 
     for (const server of parsed.servers) {
-      if (server.enabled === false) continue;
+      if (server.enabled === false || (capsuleFolder && server.id !== "local")) continue;
       const manifestAbs = path.resolve(baseDir, server.manifestPath);
       const manifestRaw = await readFile(manifestAbs, "utf8");
       const manifest = JSON.parse(manifestRaw) as ToolManifest;
+      if (capsuleFolder) {
+        const fileTools = new Set(["fs_read_file", "fs_list_dir", "fs_create_folder"]);
+        manifest.tools = manifest.tools.filter(tool => fileTools.has(tool.name));
+      }
       const resolvedArgs = server.args.map((arg) =>
         arg.startsWith(".") ? path.resolve(baseDir, arg) : arg
       );
@@ -113,6 +117,7 @@ export class McpToolRegistry {
         serverId: server.id,
         command: server.command,
         args: resolvedArgs,
+        env: capsuleFolder ? { PENGU_CAPSULE_FOLDER: capsuleFolder, PENGU_APPROVED_ROOTS: capsuleFolder } : { PENGU_CAPSULE_FOLDER: "" },
       });
       await this.registerServer(conn, manifest);
     }

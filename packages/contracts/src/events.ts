@@ -219,7 +219,7 @@ export interface ErrorServerEvent {
 }
 
 export type ServerEvent =
-  | { type: "settings.state"; settings: DesktopSettings; profiles: string[]; languages: Record<string, string> }
+  | { type: "settings.state"; capsule?: string; settings: DesktopSettings; profiles: string[]; languages: Record<string, string> }
   | TaskCreatedServerEvent
   | TaskStepServerEvent
   | ApprovalRequestedServerEvent

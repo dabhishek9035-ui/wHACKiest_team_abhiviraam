@@ -12,11 +12,12 @@ const validProfile = (value: unknown): value is string =>
 export class AgentSettings {
   private value = defaults;
   constructor(private readonly filename = path.join(path.dirname(process.env.PENGU_DB_PATH || defaultDatabasePath()), "settings.json"),
-    private readonly chromeDir = path.join(process.env.LOCALAPPDATA ?? "", "Google", "Chrome", "User Data")) {
+    private readonly chromeDir = path.join(process.env.LOCALAPPDATA ?? "", "Google", "Chrome", "User Data"), readonly capsule?: string) {
     if (existsSync(filename)) this.value = this.validate(JSON.parse(readFileSync(filename, "utf8")));
   }
   get current(): Readonly<DesktopSettings> { return this.value; }
   profiles(): string[] {
+    if (this.capsule) return [];
     const entries = existsSync(this.chromeDir) ? readdirSync(this.chromeDir, { withFileTypes: true }) : [];
     return ["Default", ...entries.filter(e => e.isDirectory() && e.name !== "Default" && validProfile(e.name)).map(e => e.name)];
   }
@@ -37,7 +38,7 @@ export class AgentSettings {
     this.value = next;
   }
   snapshot(): ServerEvent {
-    return { type: "settings.state", settings: this.value, profiles: this.profiles(),
+    return { type: "settings.state", settings: this.value, capsule: this.capsule, profiles: this.profiles(),
       languages: Object.fromEntries(Object.entries(LANGUAGE_CAPABILITIES).map(([code, lang]) => [code, lang.label])) };
   }
   requireCloud() {

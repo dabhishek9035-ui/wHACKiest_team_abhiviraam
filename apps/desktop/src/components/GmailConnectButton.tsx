@@ -17,16 +17,20 @@ export function GmailConnectButton({
   const statusEvent = [...events]
     .reverse()
     .find((event): event is GmailStatusEvent => event.type === "gmail.auth.status");
+  const capsule = events.find(event => event.type === "settings.state")?.capsule;
   const connected = statusEvent?.status === "connected";
   const starting = statusEvent?.status === "starting";
 
   useEffect(() => {
+    if (capsule) return;
     const refresh = () => send({ type: "gmail.auth.status.request" });
     refresh();
     if (connected) return;
     const timer = window.setInterval(refresh, 3000);
     return () => window.clearInterval(timer);
-  }, [send, connected]);
+  }, [send, connected, capsule]);
+
+  if (capsule) return null;
 
   return (
     <div className="gmail-connect-control">

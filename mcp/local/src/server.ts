@@ -117,7 +117,14 @@ export function createLocalServerCore(deps: LocalServerDeps = {}): LocalServerCo
     : join(PACKAGE_ROOT, "config"));
   const config = deps.config ?? loadLocalConfig(configDir, env);
   const allowlist = deps.allowlist ?? loadCommandAllowlist(configDir);
+  if (env.PENGU_CAPSULE_FOLDER) {
+    config.fsRoots = [{ id: "capsule", path: env.PENGU_CAPSULE_FOLDER }];
+    config.defaultRootId = "capsule";
+  }
   const roots = resolveRoots(config, env);
+  if (env.PENGU_CAPSULE_FOLDER && resolvePath(roots[0]!.realpath).toLowerCase() !== resolvePath(env.PENGU_CAPSULE_FOLDER).toLowerCase()) {
+    throw new LocalToolError("symlink_escape", "Capsule folder must not be redirected.");
+  }
   const ctx = {
     roots,
     defaultRootId: config.defaultRootId,

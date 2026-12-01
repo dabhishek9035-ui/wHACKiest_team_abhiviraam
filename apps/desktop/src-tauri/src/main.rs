@@ -144,7 +144,9 @@ fn reset_avatar(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 fn get_ws_token() -> Result<String, String> {
-    std::env::var("PENGU_WS_TOKEN").map_err(|_| "The local agent token is not configured.".to_string())
+    let token = std::env::var("PENGU_WS_TOKEN").map_err(|_| "The local agent token is not configured.".to_string())?;
+    let capsule = std::env::var("PENGU_CAPSULE").unwrap_or_default();
+    Ok(if capsule.is_empty() { token } else { format!("{}:{}", token.trim(), capsule) })
 }
 
 fn main() {

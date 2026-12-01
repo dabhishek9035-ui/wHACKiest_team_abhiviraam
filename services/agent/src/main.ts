@@ -5,7 +5,7 @@
 
 import path from "node:path";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type {
   ApprovalRecord,
@@ -29,7 +29,7 @@ import { AgentRuntimeLoop } from "./runtime/loop.js";
 import { resolveWsAuthToken } from "./server/auth.js";
 import { AgentWsServer } from "./server/ws.js";
 import { createVoiceService } from "./voice/routes.js";
-import { openAgentStore } from "./store.js";
+import { defaultDatabasePath, openAgentStore } from "./store.js";
 import { AgentSettings } from "./settings.js";
 
 /**
@@ -176,16 +176,29 @@ export async function startAgent(options: StartAgentOptions = {}) {
     );
   }
 
+  const name = process.env.PENGU_CAPSULE || "";
+  if (name && (!/^[a-z][a-z0-9-]{0,39}$/.test(name) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(name))) {
+    throw new Error("Choose a capsule name of 1–40 lowercase ASCII letters, digits or hyphens, starting with a letter.");
+  }
+  let capsule: { name: string; directory: string } | undefined;
+  if (name) {
+    const base = path.join(path.dirname(defaultDatabasePath()), "capsules");
+    mkdirSync(base, { recursive: true });
+    const directory = path.join(realpathSync.native(base), name);
+    mkdirSync(directory, { recursive: true });
+    if (realpathSync.native(directory) !== directory) throw new Error("Capsule directory is redirected.");
+    capsule = { name, directory };
+  }
   const registry = new McpToolRegistry();
   let closeOwnedStore = () => {};
   async function openOwnedStore() {
-    const owned = await openAgentStore();
+    const owned = await openAgentStore(capsule && path.join(capsule.directory, "pengu.db"));
     closeOwnedStore = owned.close;
     return owned;
   }
   const store = options.store ?? await openOwnedStore();
   try {
-    return await startServices(options, store, registry, sarvamApiKey, approvalSecret, wsAuthToken, closeOwnedStore);
+    return await startServices(options, store, registry, sarvamApiKey, approvalSecret, wsAuthToken, closeOwnedStore, capsule);
   } catch (error) {
     try {
       await registry.closeAll();
@@ -198,14 +211,14 @@ export async function startAgent(options: StartAgentOptions = {}) {
 
 async function startServices(
   options: StartAgentOptions, store: StoreApi, registry: McpToolRegistry,
-  sarvamApiKey: string, approvalSecret: string, wsAuthToken: string, closeOwnedStore: () => void,
+  sarvamApiKey: string, approvalSecret: string, wsAuthToken: string, closeOwnedStore: () => void, capsule?: { name: string; directory: string },
 ) {
 
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
   const projectRoot = path.resolve(currentDir, "../../../");
   const gmailAuthEntry = path.join(projectRoot, "mcp", "gmail", "dist", "auth.js");
   let isGmailConnected: () => Promise<boolean> = async () => false;
-  if (existsSync(gmailAuthEntry)) {
+  if (!capsule && existsSync(gmailAuthEntry)) {
     try {
       const gmailAuth = await import(pathToFileURL(gmailAuthEntry).href) as {
         isGmailConnected: () => Promise<boolean>;
@@ -228,8 +241,9 @@ async function startServices(
     configCandidates.find((candidate) => existsSync(candidate)) ??
     path.join(currentDir, "mcp", "servers.config.json");
   try {
-    await registry.loadFromConfigFile(serversConfigPath);
+    await registry.loadFromConfigFile(serversConfigPath, capsule && path.join(capsule.directory, "files"));
   } catch (err) {
+    if (capsule) throw err;
     console.warn(
       "[pengu-agent] Could not load MCP servers from servers.config.json (expected until M3/M4 servers are built):",
       err instanceof Error ? err.message : String(err)
@@ -256,7 +270,7 @@ async function startServices(
       "app:allowlist",
       "shell:allowlist",
     ],
-    approvedRoots: (process.env.PENGU_APPROVED_ROOTS ?? "")
+    approvedRoots: capsule ? [path.join(capsule.directory, "files")] : (process.env.PENGU_APPROVED_ROOTS ?? "")
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean),
@@ -268,7 +282,7 @@ async function startServices(
   let wsServer: AgentWsServer;
   let gmailAuthProcess: ChildProcess | null = null;
 
-  const settings = new AgentSettings();
+  const settings = new AgentSettings(capsule && path.join(capsule.directory, "settings.json"), undefined, capsule?.name);
   const gate = new PolicyApprovalGate({
     permissionMode: () => settings.current.permissionMode,
     approvalSecret,
@@ -300,6 +314,7 @@ async function startServices(
             ". For clear user requests, propose the tool directly. The local gate shows any required approval dialog. Ask for missing information when necessary." } : m), tools);
     } },
     browserProfile: () => settings.current.browserProfile,
+    capsuleFolder: capsule && path.join(capsule.directory, "files"),
     registry,
     gate,
     store,
@@ -309,13 +324,14 @@ async function startServices(
   wsServer = new AgentWsServer({
     host: "127.0.0.1",
     port: options.port ?? Number(process.env.PENGU_WS_PORT ?? 7777),
-    authToken: wsAuthToken,
+    authToken: capsule ? wsAuthToken + ":" + capsule.name : wsAuthToken,
     runtime,
     store,
     voice: options.voice ?? createVoiceService(),
     settings,
     isGmailConnected,
     startGmailAuth: () => {
+      if (capsule) return false;
       if (gmailAuthProcess && gmailAuthProcess.exitCode === null) return false;
       const authEntry = path.join(projectRoot, "mcp", "gmail", "dist", "auth-cli.js");
       if (!existsSync(authEntry)) return false;

@@ -1,3 +1,4 @@
+import path from "node:path";
 /**
  * owner: M1 (Ronit Kapar)
  * purpose: Core agent execution loop: plan -> policy gate -> approval pause/resume -> MCP invoke -> verify -> receipt -> checkpoint -> honest terminal state.
@@ -55,6 +56,7 @@ export interface AgentRuntimeOptions {
   emit: (event: ServerEvent) => void;
   maxTurns?: number;
   browserProfile?: () => string;
+  capsuleFolder?: string;
 }
 
 export class AgentRuntimeLoop {
@@ -66,6 +68,7 @@ export class AgentRuntimeLoop {
   private readonly resumer: TaskResumer;
   private readonly maxTurns: number;
   private readonly browserProfile?: () => string;
+  private readonly capsuleFolder?: string;
 
   private readonly activeTasks = new Map<string, ActiveTaskContext>();
   private readonly approvalToTask = new Map<string, string>();
@@ -73,6 +76,7 @@ export class AgentRuntimeLoop {
   constructor(options: AgentRuntimeOptions) {
     this.glm = options.glm;
     this.browserProfile = options.browserProfile;
+    this.capsuleFolder = options.capsuleFolder;
     this.registry = options.registry;
     this.gate = options.gate;
     this.store = options.store;
@@ -369,6 +373,10 @@ export class AgentRuntimeLoop {
     toolCallId: string
   ): Promise<boolean> {
     const reg = this.registry.getTool(step.tool);
+    if (this.capsuleFolder && ["fs_list_dir", "fs_create_folder"].includes(step.tool) &&
+        typeof step.args?.path === "string" && step.args.path.trim() && !step.args.path.split(/[\\/]/).includes("..")) {
+      step.args = { ...step.args, path: path.resolve(this.capsuleFolder, step.args.path) };
+    }
     if (step.tool.startsWith("browser_") && this.browserProfile) {
       step.args = { ...step.args, profile: this.browserProfile() };
     }

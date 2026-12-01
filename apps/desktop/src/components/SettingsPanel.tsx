@@ -16,6 +16,7 @@ export function SettingsPanel({ events, send, status }: Props) {
   const profiles = snapshot.profiles as string[];
   const change = (patch: Record<string, string | boolean>) => send({ type: "settings.update", patch });
   return <div className="desktop-settings">
+    {Boolean(snapshot.capsule) && <p>Context capsule · {String(snapshot.capsule)}</p>}
     <label>Permission mode<select value={settings.permissionMode} onChange={e => change({ permissionMode: e.target.value })}>
       <option value="manual">Manual Approval</option><option value="smart">Smart Access</option><option value="full">Full Access</option>
     </select></label>
@@ -25,10 +26,10 @@ export function SettingsPanel({ events, send, status }: Props) {
     <label>Interaction language<select value={settings.language} onChange={e => change({ language: e.target.value })}>
       {Object.entries(languages).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
     </select></label>
-    <label>Chrome profile<select value={settings.browserProfile} onChange={e => change({ browserProfile: e.target.value })}>
+    {!snapshot.capsule && <label>Chrome profile<select value={settings.browserProfile} onChange={e => change({ browserProfile: e.target.value })}>
       {!profiles.includes(settings.browserProfile) && <option disabled>{settings.browserProfile}</option>}
       {profiles.map(profile => <option key={profile}>{profile}</option>)}
-    </select></label>
+    </select></label>}
     <label><input type="checkbox" checked={settings.privacy} onChange={e => change({ privacy: e.target.checked })}/> Privacy Mode</label>
     <p>Local AI and speech are unavailable. Enabling Privacy Mode stops chat and speech processing.</p>
     {feedback?.code === "SETTINGS_ERROR" && <p role="alert">{String(feedback.message)}</p>}

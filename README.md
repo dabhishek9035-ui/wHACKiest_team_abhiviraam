@@ -14,6 +14,18 @@ In the same profile open `chrome://extensions`, enable **Developer mode**, selec
 
 Try “find my open Wikipedia tab,” “switch to it,” “read the current page,” “go to this URL in that tab,” or “search the web for the Chrome extension documentation.” Search opens Google results. Page reads return rendered text and links from the main document. Chrome site-access permissions govern what the extension can read. Web content is passed to the agent as untrusted data. Smart Access prompts before switching tabs, navigating, or starting a web search.
 
+## Context Capsules (local files)
+
+Set the same capsule name in both PowerShell terminals before starting the agent and desktop:
+
+```powershell
+$env:PENGU_CAPSULE = "college"
+```
+
+Each name, such as `college` or `work`, gets a separate task database, history, approvals and settings. Put documents in `%LOCALAPPDATA%\Pengu\capsules\<name>\files`. Ask Pengu to read a text file, list files or create a folder. Workspace → Settings shows the active name. Cloud-assisted chat and speech follow the capsule’s privacy setting.
+
+This first version exposes the three local file tools in named capsules. Switch by closing the desktop and agent, changing the name in both terminals, and restarting. To return to the original workspace, run `Remove-Item Env:PENGU_CAPSULE` in both terminals and restart.
+
 ## Requirements
 
 - Windows 10 or 11 and PowerShell.
