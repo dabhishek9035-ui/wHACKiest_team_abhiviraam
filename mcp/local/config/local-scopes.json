@@ -15,6 +15,7 @@
   },
   "chromePath": "",
   "allowedApps": {
+    "whatsapp": { "executable": "explorer.exe", "args": ["shell:AppsFolder\\5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App"], "description": "WhatsApp Desktop" },
     "notepad": { "executable": "notepad.exe", "description": "Windows Notepad" },
     "calculator": { "executable": "calc.exe", "description": "Windows Calculator" },
     "paint": { "executable": "mspaint.exe", "description": "Windows Paint" },

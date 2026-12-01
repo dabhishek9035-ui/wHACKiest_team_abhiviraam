@@ -128,6 +128,8 @@ export function describeCommand(
     ok: true,
     tool: "shell_describe_command",
     commandId: entry.id,
+    args: validated.values,
+    command: [entry.executable, ...argv].join(" "),
     description: entry.description,
     purpose: entry.purpose,
     impact: entry.impact,
@@ -138,7 +140,9 @@ export function describeCommand(
     timeoutMs,
     maxOutputBytes,
     riskClass: "CONSEQUENTIAL",
-    approvalRequired: true,
+    allowInFullAccess: entry.allowInFullAccess === true,
+    approvalRequired: entry.allowInFullAccess !== true,
+    requiresApprovalToken: true,
     note: "allowlist runner, not a sandbox — only these exact commands with these exact validated arguments can ever be approved",
   };
 }

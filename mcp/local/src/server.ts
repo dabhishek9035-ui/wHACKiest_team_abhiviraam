@@ -27,6 +27,7 @@ import type {
 } from "./types.js";
 import { LocalToolError } from "./types.js";
 import { createFolder } from "./tools/create-folder.js";
+import { readFileText } from "./tools/read-file.js";
 import { listDir } from "./tools/list-dir.js";
 import { chromeSession } from "./tools/chrome-session.js";
 import { openUrl } from "./tools/open-url.js";
@@ -103,6 +104,8 @@ export interface LocalServerDeps {
 export interface LocalServerCore {
   callTool(name: string, args: Record<string, unknown>, approval?: unknown): Promise<ToolResult>;
   manifest(): unknown;
+  appIds: string[];
+  commandIds: string[];
   roots(): ResolvedRoot[];
 }
 
@@ -136,6 +139,8 @@ export function createLocalServerCore(deps: LocalServerDeps = {}): LocalServerCo
       switch (name) {
         case "fs_create_folder":
           return createFolder(ctx, args);
+        case "fs_read_file":
+          return await readFileText(ctx, args);
         case "fs_list_dir":
           return listDir(ctx, args);
         case "browser_open_url":
@@ -171,7 +176,7 @@ export function createLocalServerCore(deps: LocalServerDeps = {}): LocalServerCo
     }
   }
 
-  return { callTool, manifest, roots: () => roots };
+  return { callTool, manifest, roots: () => [...roots].sort((a, b) => Number(b.id === ctx.defaultRootId) - Number(a.id === ctx.defaultRootId)), appIds: Object.keys(config.allowedApps), commandIds: allowlist.commands.map(entry => entry.id) };
 }
 
 // ---------------------------------------------------------------------------
@@ -225,6 +230,10 @@ export function buildMcpServer(core: LocalServerCore): McpServer {
     { path: z.string(), rootId: z.string().optional() },
     async (args) => core.callTool("fs_create_folder", args),
   );
+  register("fs_read_file", "Read UTF-8 text from an approved folder.", {
+    path: z.string().min(1),
+    root: z.enum(core.roots().map(root => root.absolute)).optional().describe("Approved folder. Defaults to the first folder listed."),
+  }, args => core.callTool("fs_read_file", args));
   register(
     "fs_list_dir",
     "List one directory inside an approved root (READ; names/types only, capped).",
@@ -253,19 +262,19 @@ export function buildMcpServer(core: LocalServerCore): McpServer {
   register(
     "app_launch",
     "Launch an allowlisted application by app ID (ROUTINE; unknown IDs denied).",
-    { appId: z.string() },
+    { appId: z.enum(core.appIds) },
     async (args) => core.callTool("app_launch", args),
   );
   register(
     "shell_describe_command",
     "Describe an allowlisted command ID (READ): purpose, resolved cwd, argv, impact, reversibility.",
-    { commandId: z.string(), args: z.record(z.string(), z.string()).optional() },
+    { commandId: z.enum(core.commandIds), args: z.record(z.string(), z.string()).optional() },
     async (args) => core.callTool("shell_describe_command", args),
   );
   register(
     "shell_run_restricted",
     "Run an allowlisted command ID (CONSEQUENTIAL): requires an exact-action approval token in _meta; unknown commands or bad args are denied.",
-    { commandId: z.string(), args: z.record(z.string(), z.string()).optional() },
+    { commandId: z.enum(core.commandIds), args: z.record(z.string(), z.string()).optional() },
     async (args, extra) => core.callTool("shell_run_restricted", args, approvalFromExtra(extra)),
   );
 

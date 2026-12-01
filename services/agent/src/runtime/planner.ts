@@ -36,6 +36,8 @@ export function summarizeToolProposal(
       return `Inspect Gmail draft ${String(args.draftId ?? "")} for approval preview`;
     case "gmail_send_draft":
       return `Send Gmail draft ${String(args.draftId ?? "")} (requires approval)`;
+    case "fs_read_file":
+      return `Read file ${String(args.path ?? "")}`;
     case "fs_list_dir":
       return `List directory ${String(args.path ?? "")}`;
     case "fs_create_folder":
@@ -57,7 +59,7 @@ export function summarizeToolProposal(
     case "shell_describe_command":
       return `Describe allowlisted command '${String(args.commandId ?? "")}'`;
     case "shell_run_restricted":
-      return `Run restricted command '${String(args.commandId ?? "")}' (requires approval)`;
+      return `Run restricted command '${String(args.commandId ?? "")}'`;
     default:
       return `Evaluate tool '${tool}'`;
   }

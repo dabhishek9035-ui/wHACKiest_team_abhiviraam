@@ -8,6 +8,13 @@
       "enabled": true
     },
     {
+      "id": "calendar",
+      "command": "node",
+      "args": ["../../../../mcp/gmail/dist/calendar-server.js"],
+      "manifestPath": "../../../../mcp/gmail/calendar-manifest.json",
+      "enabled": true
+    },
+    {
       "id": "local",
       "command": "node",
       "args": ["../../../../mcp/local/dist/server.js"],

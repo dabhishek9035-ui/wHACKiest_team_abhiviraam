@@ -90,6 +90,8 @@ export interface CommandArgSpec {
 }
 
 export interface CommandEntry {
+  /** Explicit setup grant for this command in Full Access. Defaults to manual review. */
+  allowInFullAccess?: boolean;
   id: string;
   description: string;
   purpose: string;

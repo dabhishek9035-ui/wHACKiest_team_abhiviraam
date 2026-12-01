@@ -236,9 +236,19 @@ async function startServices(
     );
   }
 
+  function localToolIds(tool: string, field: string): string[] {
+    const registered = registry.getTool(tool);
+    if (registered?.server !== "local") return [];
+    const properties = registered.inputSchema.properties as Record<string, { enum?: unknown; const?: unknown }> | undefined;
+    const schema = properties?.[field];
+    if (typeof schema?.const === "string") return [schema.const];
+    return Array.isArray(schema?.enum) ? schema.enum.filter((id): id is string => typeof id === "string") : [];
+  }
+
   const scopeConfig: ScopeConfig = options.scopeConfig ?? {
     grantedScopes: [
       "gmail:read",
+      "calendar:read",
       "gmail:compose",
       "gmail:send",
       "fs:approved_roots",
@@ -250,13 +260,9 @@ async function startServices(
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean),
-    allowlistedApps: ["notepad", "calc", "chrome", "code"],
-    allowlistedShellCommands: [
-      "sys_info",
-      "disk_usage",
-      "list_processes_summary",
-      "git_status",
-    ],
+    fileReadRoots: localToolIds("fs_read_file", "root"),
+    allowlistedApps: localToolIds("app_launch", "appId"),
+    allowlistedShellCommands: localToolIds("shell_run_restricted", "commandId"),
   };
 
   let wsServer: AgentWsServer;
@@ -290,7 +296,8 @@ async function startServices(
       settings.requireCloud();
       glm ??= createGlmClient({ apiKey: sarvamApiKey });
       return glm.complete(messages.map(m => m.role === "system"
-        ? { ...m, content: m.content + "\nRespond in the interaction language " + settings.current.language + "." } : m), tools);
+        ? { ...m, content: m.content + "\nRespond in the interaction language " + settings.current.language + ". Current permission mode: " + settings.current.permissionMode +
+            ". For clear user requests, propose the tool directly. The local gate shows any required approval dialog. Ask for missing information when necessary." } : m), tools);
     } },
     browserProfile: () => settings.current.browserProfile,
     registry,

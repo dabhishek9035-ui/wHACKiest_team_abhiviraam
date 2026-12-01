@@ -21,7 +21,7 @@ export function SettingsPanel({ events, send, status }: Props) {
     </select></label>
     <p>{settings.permissionMode === "manual" ? "Review each state-changing action. Scoped reads can proceed." :
       settings.permissionMode === "smart" ? "Scoped folder creation and email drafts can proceed. Opening apps, searching the web, and changing tabs or pages require approval." :
-      "Scoped routine actions can proceed. Sending email and running restricted commands still require approval."}</p>
+      "Apps, browser actions, and pre-approved diagnostics run directly. Sending email and running commands without a Full Access grant require approval."}</p>
     <label>Interaction language<select value={settings.language} onChange={e => change({ language: e.target.value })}>
       {Object.entries(languages).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
     </select></label>

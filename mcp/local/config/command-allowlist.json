@@ -12,6 +12,7 @@
       "purpose": "Report the machine's current local time (read-only query)",
       "impact": "None — read-only system query, no file or setting changes",
       "reversible": true,
+      "allowInFullAccess": true,
       "executable": "powershell.exe",
       "baseArgs": ["-NoProfile", "-NonInteractive", "-Command", "Get-Date -Format o"],
       "args": []
@@ -22,6 +23,7 @@
       "purpose": "Report disk usage per drive (read-only query)",
       "impact": "None — read-only system query",
       "reversible": true,
+      "allowInFullAccess": true,
       "executable": "powershell.exe",
       "baseArgs": [
         "-NoProfile",
@@ -37,6 +39,7 @@
       "purpose": "Report network configuration for connectivity diagnostics (read-only)",
       "impact": "None — read-only network info",
       "reversible": true,
+      "allowInFullAccess": true,
       "executable": "ipconfig.exe",
       "baseArgs": ["/all"],
       "args": []
@@ -47,6 +50,7 @@
       "purpose": "Report which processes are running (read-only)",
       "impact": "None — read-only process list",
       "reversible": true,
+      "allowInFullAccess": true,
       "executable": "tasklist.exe",
       "baseArgs": [],
       "args": []
@@ -57,6 +61,7 @@
       "purpose": "Look up details of a single named process (read-only)",
       "impact": "None — read-only process query",
       "reversible": true,
+      "allowInFullAccess": true,
       "executable": "tasklist.exe",
       "baseArgs": ["/FI"],
       "args": [

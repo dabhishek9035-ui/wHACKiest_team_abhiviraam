@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { startAgent } from "../src/main.js";
@@ -15,7 +15,10 @@ test("desktop settings control live agent approvals, scoped folder creation, lan
   const scopes = JSON.parse(readFileSync(new URL("local-scopes.json", fixture), "utf8"));
   scopes.fsRoots[0].path = dir;
   writeFileSync(path.join(dir, "local-scopes.json"), JSON.stringify(scopes));
-  copyFileSync(new URL("command-allowlist.json", fixture), path.join(dir, "command-allowlist.json"));
+  const commands = JSON.parse(readFileSync(new URL("command-allowlist.json", fixture), "utf8"));
+  commands.defaults.cwd = dir;
+  commands.commands.push({ ...commands.commands[0], id: "test.review", allowInFullAccess: false });
+  writeFileSync(path.join(dir, "command-allowlist.json"), JSON.stringify(commands));
   const profileDir = path.join(dir, "Google", "Chrome", "User Data", "Profile 2");
   mkdirSync(profileDir, { recursive: true });
   const env = { PENGU_DB_PATH: path.join(dir, "agent.db"), PENGU_LOCAL_MCP_CONFIG: dir,
@@ -92,7 +95,21 @@ test("desktop settings control live agent approvals, scoped folder creation, lan
       assert.deepEqual(preview.preview.args, { ...args, profile: "Profile 2" });
       await exchange({ type: "approval.decision", approvalId: preview.approvalId, decision: "deny" }, "task.finished");
     }
+    for (const permissionMode of ["manual", "smart"] as const) {
+      await update({ permissionMode });
+      proposal = { name: "shell_run_restricted", arguments: JSON.stringify({ commandId: "sys.time" }) };
+      const prompt = await ask("approval.requested");
+      assert.ok(prompt.type === "approval.requested");
+      await exchange({ type: "approval.decision", approvalId: prompt.approvalId, decision: "deny" }, "task.finished");
+    }
     await update({ permissionMode: "full" });
+    proposal = { name: "shell_run_restricted", arguments: JSON.stringify({ commandId: "sys.time" }) };
+    const diagnostic = await ask("task.finished");
+    assert.ok(diagnostic.type === "task.finished" && diagnostic.status === "completed");
+    proposal.arguments = JSON.stringify({ commandId: "test.review" });
+    const review = await ask("approval.requested");
+    assert.ok(review.type === "approval.requested");
+    await exchange({ type: "approval.decision", approvalId: review.approvalId, decision: "deny" }, "task.finished");
     const manifest = agent.registry.getTool("browser_open_url")!.manifest;
     const input = { taskId: "t", stepId: "s", server: "local", tool: manifest.name, manifestEntry: manifest };
     assert.equal((await agent.gate.evaluate({ ...input, args: { url: "https://example.com" } })).outcome, "allow");

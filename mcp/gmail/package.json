@@ -13,6 +13,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test --import tsx test/security.test.ts",
+    "calendar:auth": "tsx src/calendar-auth-cli.ts",
     "gmail:auth": "tsx src/auth-cli.ts"
   },
   "dependencies": {

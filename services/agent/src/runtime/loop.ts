@@ -450,7 +450,7 @@ export class AgentRuntimeLoop {
       return true;
     }
 
-    await this.executeToolStep(ctx, step, toolCallId);
+    await this.executeToolStep(ctx, step, toolCallId, gateDecision.token);
     return false;
   }
 

@@ -99,7 +99,7 @@ export function evaluateHardDeny(ctx: HardDenyContext): HardDenyResult {
   }
 
   // 4. Reject path traversal or null bytes in filesystem arguments.
-  if (ctx.tool === "fs_create_folder" || ctx.tool === "fs_list_dir") {
+  if (ctx.tool === "fs_create_folder" || ctx.tool === "fs_list_dir" || ctx.tool === "fs_read_file") {
     const targetPath = typeof ctx.args.path === "string" ? ctx.args.path : "";
     if (
       targetPath.includes("\0") ||

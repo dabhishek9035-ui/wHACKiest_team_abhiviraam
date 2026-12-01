@@ -37,7 +37,7 @@ export interface GateEvaluateInput {
 }
 
 export type GateDecision =
-  | { outcome: "allow"; riskClass: "READ" | "ROUTINE"; reason: string }
+  | { outcome: "allow"; riskClass: "READ" | "ROUTINE" | "CONSEQUENTIAL"; reason: string; token?: SignedApprovalToken }
   | { outcome: "deny"; code: string; reason: string; approvable: false }
   | {
       outcome: "require_approval";
@@ -188,6 +188,12 @@ export class PolicyApprovalGate {
     const createdAt = new Date(nowMs).toISOString();
     const expiresAt = new Date(nowMs + this.approvalTtlMs).toISOString();
     const argsHash = computeArgsHash(built.resolvedArgs);
+
+    if (mode === "full" && this.permissionMode() === "full" && input.server === "local" &&
+        input.tool === "shell_run_restricted" && built.allowInFullAccess === true) {
+      const token = signApprovalToken({ approvalId, tool: input.tool, argsHash, expiresAt }, this.approvalSecret);
+      return { outcome: "allow", riskClass: "CONSEQUENTIAL", token, reason: "Command authorized by Full Access configuration." };
+    }
 
     const state: PendingApprovalState = {
       approvalId,
@@ -391,7 +397,7 @@ export class PolicyApprovalGate {
     args: Record<string, unknown>,
     routineReversible = false
   ): Promise<
-    | { ok: true; preview: ApprovalPreview; resolvedArgs: Record<string, unknown> }
+    | { ok: true; preview: ApprovalPreview; resolvedArgs: Record<string, unknown>; allowInFullAccess?: boolean }
     | { ok: false; reason: string }
   > {
     if (previewTool === "") {
@@ -482,6 +488,7 @@ export class PolicyApprovalGate {
       return {
         ok: true,
         preview,
+        allowInFullAccess: raw.allowInFullAccess === true,
         resolvedArgs: { commandId, args: resolvedArgsVal, cwd },
       };
     }

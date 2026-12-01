@@ -11,6 +11,7 @@ export interface ScopeConfig {
   grantedScopes: string[];
   /** Approved root directories for fs_create_folder and fs_list_dir. */
   approvedRoots: string[];
+  fileReadRoots?: string[];
   /** Allowlisted application IDs for app_launch. */
   allowlistedApps: string[];
   /** Allowlisted command IDs for shell_describe_command and shell_run_restricted. */
@@ -51,6 +52,19 @@ export function checkScope(
       inScope: false,
       reason: `Scope '${manifest.scope || "unspecified"}' has not been granted for tool '${manifest.name}'.`,
     };
+  }
+
+  if (manifest.name === "fs_read_file") {
+    const roots = config.fileReadRoots ?? config.approvedRoots;
+    const root = args.root ?? roots[0];
+    if (typeof root !== "string" || !roots.includes(root) || typeof args.path !== "string" || !args.path.trim()) {
+      return { inScope: false, reason: "Choose a file in an approved folder." };
+    }
+    const target = path.resolve(root, args.path);
+    if (!isPathInsideApprovedRoots(target, [root]) ||
+        (config.approvedRoots.length > 0 && !isPathInsideApprovedRoots(target, config.approvedRoots))) {
+      return { inScope: false, reason: "File is outside approved folders." };
+    }
   }
 
   if (manifest.name === "fs_create_folder" || manifest.name === "fs_list_dir") {

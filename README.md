@@ -74,6 +74,16 @@ Import-PenguEnv
 
 The current OAuth request uses Gmail read-only and compose scopes. If Google displays `403 access_denied`, verify that the OAuth client ID belongs to the project whose Test users list you edited, and that the browser is signed into the listed account. A Google Workspace administrator can also block an app. The OAuth token is protected with Windows DPAPI and stored outside the repository at `%LOCALAPPDATA%\Pengu\gmail-token.dpapi`.
 
+## Connect Google Calendar (read-only)
+
+Enable the Google Calendar API in the Cloud project that owns your Google OAuth desktop client. From the repository root, load your environment with `Import-PenguEnv` and run:
+
+```powershell
+pnpm.cmd --filter @pengu/gmail-mcp calendar:auth
+```
+
+Choose the account whose primary calendar Pengu should read. Calendar uses a separate Windows DPAPI-protected credential. Build and restart the agent after installing this update, then ask “What are my next five calendar events?” or “Search my upcoming calendar for design reviews.”
+
 ## Build and run the full app
 
 Build the workspace once after install or after changing agent/contracts/Gmail code:
