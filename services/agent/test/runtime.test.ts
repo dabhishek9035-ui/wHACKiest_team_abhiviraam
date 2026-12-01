@@ -5,6 +5,10 @@
 
 import assert from "node:assert/strict";
 import http from "node:http";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { openAgentStore } from "../src/store.js";
 import test from "node:test";
 import {
   RESERVED_APPROVAL_TOKEN_FIELD,
@@ -393,6 +397,67 @@ test("A3/A5/A6/A7/A8: full vertical slice reads thread, creates draft without pr
   const finished = events.find((e) => e.type === "task.finished");
   assert.ok(finished && finished.type === "task.finished");
   assert.equal(finished.status, "completed");
+});
+
+test("a separate 'send it' turn recalls the saved draft after restart and requires a fresh exact preview", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "pengu-followup-"));
+  const filename = path.join(dir, "test.db");
+  let store = await openAgentStore(filename);
+  try {
+    const draft = { draftId: "draft_fixture_43", to: "mentor@example.invalid", subject: "Meeting",
+      body: "See you at four.", contentHash: computeDraftContentHash("mentor@example.invalid", "Meeting", "See you at four.") };
+    const registry = new McpToolRegistry();
+    let sends = 0;
+    await registry.registerServer(new StubMcpServer("gmail", GMAIL_MANIFEST.tools.map(t => ({ name: t.name })),
+      async (tool, args, token) => {
+        if (tool === "gmail_create_draft") return { ok: true, data: { draftId: draft.draftId } };
+        assert.equal(args.draftId, draft.draftId);
+        if (tool === "gmail_get_draft") return { ok: true, data: { untrusted: true, content: draft } };
+        assert.equal(tool, "gmail_send_draft");
+        assert.deepEqual(args, { draftId: draft.draftId, contentHash: draft.contentHash });
+        assert.equal(verifyApprovalToken(token, tool, args, TEST_SECRET).valid, true);
+        sends++;
+        return { ok: true, data: { messageId: "sent_1" } };
+      }), GMAIL_MANIFEST);
+    const events: ServerEvent[] = [];
+    const makeRuntime = () => new AgentRuntimeLoop({
+      store, registry, emit: event => events.push(event),
+      gate: new PolicyApprovalGate({ approvalSecret: TEST_SECRET, scopeConfig: SCOPE_CONFIG, store,
+        invokePreview: async (_server, tool, args) => (await registry.invokeTool(tool, args)).data as Record<string, unknown> }),
+      glm: { async complete(messages) {
+        const last = messages.at(-1)!;
+        const calls = [];
+        if (last.role === "user" && last.content.includes("send it")) {
+          const history = messages.find(m => m.role === "assistant" && m.content.includes("recent_conversation"));
+          assert.ok(history);
+          assert.match(history.content, /Draft a reply/);
+          assert.match(history.content, /Prepared your reply/);
+          const id = /"draftId":"([^"]+)"/.exec(history.content)?.[1];
+          assert.equal(id, draft.draftId);
+          calls.push({ id: "send", name: "gmail_send_draft", args: { draftId: id } });
+        } else if (last.role === "user") {
+          calls.push({ id: "create", name: "gmail_create_draft", args: { threadId: "thread", body: draft.body } });
+        }
+        return { toolCalls: calls, content: sends ? "Sent." : "Prepared your reply.", finishReason: "stop", usedFallbackJsonParser: false };
+      } },
+    });
+    await makeRuntime().handleUserMessage({ text: "Draft a reply", source: "text" });
+    store.close();
+    store = await openAgentStore(filename);
+    const restarted = makeRuntime();
+    await restarted.handleUserMessage({ text: "send it", source: "text" });
+    const preview = events.find(event => event.type === "approval.requested");
+    assert.ok(preview?.type === "approval.requested");
+    assert.equal(preview.preview.body, draft.body);
+    assert.equal(preview.preview.recipient, draft.to);
+    assert.equal(sends, 0);
+    await restarted.handleApprovalDecision(preview.approvalId, "approve");
+    assert.equal(sends, 1);
+    assert.deepEqual((await store.listTasks()).map(task => task.summary), ["Prepared your reply.", "Sent."]);
+  } finally {
+    store.close();
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("T-06 & T-07 (A13/A14): restart-safe resume skips completed side effects, verifies begun ones, and pauses on unknown", async () => {

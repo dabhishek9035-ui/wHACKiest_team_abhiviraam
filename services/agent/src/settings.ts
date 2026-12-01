@@ -1,0 +1,46 @@
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import type { DesktopSettings, ServerEvent } from "@pengu/contracts";
+import { defaultDatabasePath } from "./store.js";
+import { LANGUAGE_CAPABILITIES, supportsVoice } from "./voice/languages.js";
+
+const defaults: DesktopSettings = { permissionMode: "smart", language: "en-IN", privacy: false, browserProfile: "Default" };
+const validProfile = (value: unknown): value is string =>
+  typeof value === "string" && /^(Default|Profile [1-9][0-9]*)$/.test(value);
+
+export class AgentSettings {
+  private value = defaults;
+  constructor(private readonly filename = path.join(path.dirname(process.env.PENGU_DB_PATH || defaultDatabasePath()), "settings.json"),
+    private readonly chromeDir = path.join(process.env.LOCALAPPDATA ?? "", "Google", "Chrome", "User Data")) {
+    if (existsSync(filename)) this.value = this.validate(JSON.parse(readFileSync(filename, "utf8")));
+  }
+  get current(): Readonly<DesktopSettings> { return this.value; }
+  profiles(): string[] {
+    const entries = existsSync(this.chromeDir) ? readdirSync(this.chromeDir, { withFileTypes: true }) : [];
+    return ["Default", ...entries.filter(e => e.isDirectory() && e.name !== "Default" && validProfile(e.name)).map(e => e.name)];
+  }
+  private validate(input: DesktopSettings): DesktopSettings {
+    if (!input || !["manual", "smart", "full"].includes(input.permissionMode) || !supportsVoice(input.language)
+      || typeof input.privacy !== "boolean" || !validProfile(input.browserProfile)) throw new Error("Invalid desktop settings.");
+    return input;
+  }
+  update(patch: Partial<DesktopSettings>) {
+    if (!patch || typeof patch !== "object" || Array.isArray(patch) || !Object.keys(patch).length ||
+      Object.keys(patch).some(key => !Object.hasOwn(defaults, key))) throw new Error("Unknown setting.");
+    const next = this.validate({ ...this.value, ...patch });
+    if (patch.browserProfile !== undefined && !this.profiles().includes(next.browserProfile)) throw new Error("Chrome profile is unavailable.");
+    mkdirSync(path.dirname(this.filename), { recursive: true, mode: 0o700 });
+    const temp = this.filename + "." + randomUUID();
+    writeFileSync(temp, JSON.stringify(next), { mode: 0o600 });
+    renameSync(temp, this.filename);
+    this.value = next;
+  }
+  snapshot(): ServerEvent {
+    return { type: "settings.state", settings: this.value, profiles: this.profiles(),
+      languages: Object.fromEntries(Object.entries(LANGUAGE_CAPABILITIES).map(([code, lang]) => [code, lang.label])) };
+  }
+  requireCloud() {
+    if (this.value.privacy) throw new Error("Privacy Mode is active. Local AI and speech are unavailable.");
+  }
+}

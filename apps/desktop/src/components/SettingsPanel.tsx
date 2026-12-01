@@ -1,0 +1,36 @@
+import type { ServerEvent } from "../state/wsClient";
+
+interface Props {
+  events: ServerEvent[];
+  send: (event: { type: string; [key: string]: unknown }) => void;
+  status: string;
+}
+
+export function SettingsPanel({ events, send, status }: Props) {
+  const snapshot = [...events].reverse().find(event => event.type === "settings.state");
+  const feedback = [...events].reverse().find(event => event.type === "settings.state" || event.code === "SETTINGS_ERROR");
+  if (status !== "connected") return <p role="status">Connect to Pengu to manage settings.</p>;
+  if (!snapshot) return <p role="status">{String(feedback?.message ?? "Waiting for settings from the agent…")}</p>;
+  const settings = snapshot.settings as { permissionMode: string; privacy: boolean; language: string; browserProfile: string };
+  const languages = snapshot.languages as Record<string, string>;
+  const profiles = snapshot.profiles as string[];
+  const change = (patch: Record<string, string | boolean>) => send({ type: "settings.update", patch });
+  return <div className="desktop-settings">
+    <label>Permission mode<select value={settings.permissionMode} onChange={e => change({ permissionMode: e.target.value })}>
+      <option value="manual">Manual Approval</option><option value="smart">Smart Access</option><option value="full">Full Access</option>
+    </select></label>
+    <p>{settings.permissionMode === "manual" ? "Review each state-changing action. Scoped reads can proceed." :
+      settings.permissionMode === "smart" ? "Scoped folder creation and email drafts can proceed. Opening apps and URLs requires approval." :
+      "Scoped routine actions can proceed. Sending email and running restricted commands still require approval."}</p>
+    <label>Interaction language<select value={settings.language} onChange={e => change({ language: e.target.value })}>
+      {Object.entries(languages).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+    </select></label>
+    <label>Chrome profile for opening links<select value={settings.browserProfile} onChange={e => change({ browserProfile: e.target.value })}>
+      {!profiles.includes(settings.browserProfile) && <option disabled>{settings.browserProfile}</option>}
+      {profiles.map(profile => <option key={profile}>{profile}</option>)}
+    </select></label>
+    <label><input type="checkbox" checked={settings.privacy} onChange={e => change({ privacy: e.target.checked })}/> Privacy Mode</label>
+    <p>Local AI and speech are unavailable. Enabling Privacy Mode stops chat and speech processing.</p>
+    {feedback?.code === "SETTINGS_ERROR" && <p role="alert">{String(feedback.message)}</p>}
+  </div>;
+}

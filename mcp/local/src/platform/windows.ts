@@ -175,6 +175,7 @@ export function openInChrome(
   url: string,
   chromePath: string | undefined,
   env: NodeJS.ProcessEnv,
+  profile: string,
 ): { chrome: string; pid?: number } {
   const chrome = findChrome(chromePath, env);
   if (!chrome) {
@@ -184,7 +185,7 @@ export function openInChrome(
     );
   }
   try {
-    const child = spawn(chrome, [url], {
+    const child = spawn(chrome, [`--profile-directory=${profile}`, url], {
       detached: true,
       stdio: "ignore",
       shell: false,

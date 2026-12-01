@@ -1,6 +1,6 @@
 # Pengu
 
-Pengu is a Windows desktop companion with a React/Tauri interface and a local Node agent. The agent connects to Sarvam for chat and speech, and starts Gmail and local tools as MCP stdio children. The policy gate checks permissions and requires exact-action approval for consequential operations such as sending a Gmail draft.
+Pengu is a Windows desktop companion with a React/Tauri interface and a local Node agent. The agent connects to Sarvam for chat and ElevenLabs for speech, and starts Gmail and local tools as MCP stdio children. The policy gate checks permissions and requires exact-action approval for consequential operations such as sending a Gmail draft.
 
 ## Requirements
 
@@ -25,7 +25,9 @@ Edit `.env` locally. Never commit it or paste its values into chat.
 
 | Variable | Purpose |
 |---|---|
-| `SARVAM_API_KEY` | Sarvam GLM chat and Saaras/Bulbul voice services. |
+| `SARVAM_API_KEY` | Sarvam GLM chat. |
+| `ELEVENLABS_API_KEY` | Agent-side key with Speech to Text and Text to Speech access. |
+| `ELEVENLABS_VOICE_ID` | Voice ID from your ElevenLabs voice library for spoken replies. |
 | `PENGU_APPROVAL_SECRET` | Shared HMAC secret for exact-action approval tokens; use at least 32 random characters. |
 | `PENGU_WS_TOKEN` | Shared agent/UI authentication token; use at least 16 characters and keep the same value for both processes. |
 | `GOOGLE_CLIENT_ID` | Google OAuth Desktop client ID for Gmail. |
@@ -125,7 +127,7 @@ pnpm.cmd --filter @pengu/local-mcp test
 ## Security and service behavior
 
 - The UI connects only to the loopback WebSocket agent. The agent validates the shared token and keeps API keys server-side.
-- Sarvam processes chat and speech requests in the cloud. Gmail access uses Google OAuth; tokens stay outside the repository and are DPAPI-protected for the current Windows user.
+- Sarvam processes chat requests. ElevenLabs transcribes microphone recordings with Scribe v2 and generates MP3 replies with Eleven v3. Privacy Mode blocks cloud chat and speech. Gmail access uses Google OAuth; tokens stay outside the repository and are DPAPI-protected for the current Windows user.
 - Email and web content are treated as untrusted. Gmail sending requires an exact preview and approval token; a model request alone cannot send mail.
 - Local MCP permissions are configured in `mcp/local/config/local-scopes.json` and `command-allowlist.json`. Review those files before changing filesystem roots or allowed commands.
 - The standalone agent currently uses its in-memory store fallback unless a store is injected. Its task history is cleared when the agent exits.

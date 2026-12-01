@@ -1,0 +1,110 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { startAgent } from "../src/main.js";
+import { AgentSettings } from "../src/settings.js";
+import type { ClientMessage, DesktopSettings, ServerEvent } from "@pengu/contracts";
+
+test("desktop settings control live agent approvals, scoped folder creation, language, profile and privacy", async t => {
+  const dir = mkdtempSync(path.join(tmpdir(), "pengu-settings-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const fixture = new URL("../../../mcp/local/config/", import.meta.url);
+  const scopes = JSON.parse(readFileSync(new URL("local-scopes.json", fixture), "utf8"));
+  scopes.fsRoots[0].path = dir;
+  writeFileSync(path.join(dir, "local-scopes.json"), JSON.stringify(scopes));
+  copyFileSync(new URL("command-allowlist.json", fixture), path.join(dir, "command-allowlist.json"));
+  const profileDir = path.join(dir, "Google", "Chrome", "User Data", "Profile 2");
+  mkdirSync(profileDir, { recursive: true });
+  const env = { PENGU_DB_PATH: path.join(dir, "agent.db"), PENGU_LOCAL_MCP_CONFIG: dir,
+    PENGU_APPROVED_ROOTS: dir, LOCALAPPDATA: dir, SARVAM_API_KEY: "offline-test",
+    PENGU_APPROVAL_SECRET: "test-only-approval-secret", PENGU_WS_TOKEN: "test-only-socket-token" };
+  for (const [key, value] of Object.entries(env)) {
+    const prior = process.env[key];
+    process.env[key] = value;
+    t.after(() => { if (prior === undefined) delete process.env[key]; else process.env[key] = prior; });
+  }
+  const folder = path.join(dir, "reports");
+  let proposal = { name: "fs_create_folder", arguments: JSON.stringify({ path: folder }) };
+  let modelCalls = 0;
+  t.mock.method(globalThis, "fetch", async (_url, init) => {
+    const { messages } = JSON.parse(String(init.body));
+    assert.match(messages[0].content, /hi-IN/);
+    modelCalls++;
+    const message = messages.at(-1).role === "tool" ? { content: "Finished." } :
+      { tool_calls: [{ id: "demo-call", type: "function", function: proposal }] };
+    return Response.json({ choices: [{ message }] });
+  });
+  const voiceCalls: string[] = [];
+  const agent = await startAgent({ port: 0, voice: {
+    async transcribe(input) { voiceCalls.push(input.languageHint!); return { text: "demo", language: input.languageHint! }; },
+    async synthesize(input) { voiceCalls.push(input.language); return { unsupported: true, reason: "test" }; },
+  } });
+  try {
+    const ws = new WebSocket(`ws://127.0.0.1:${agent.bound.port}?token=${env.PENGU_WS_TOKEN}`);
+    await once(ws, "open", { signal: AbortSignal.timeout(5000) });
+    async function exchange(message: ClientMessage, expected: ServerEvent["type"]): Promise<ServerEvent> {
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => { ws.removeEventListener("message", receive); reject(Error("Timeout waiting for " + expected)); }, 8000);
+        function receive(event: MessageEvent) {
+          const reply = JSON.parse(String(event.data)) as ServerEvent;
+          if (reply.type !== expected && reply.type !== "error") return;
+          ws.removeEventListener("message", receive);
+          clearTimeout(timer);
+          if (reply.type !== expected) reject(Error(JSON.stringify(reply)));
+          else resolve(reply);
+        }
+        ws.addEventListener("message", receive);
+        ws.send(JSON.stringify(message));
+      });
+    }
+    const update = (patch: Partial<DesktopSettings>) => exchange({ type: "settings.update", patch }, "settings.state");
+    const ask = (type: ServerEvent["type"]) => exchange({ type: "user.message", text: "Demo", source: "text" }, type);
+    const initial = await exchange({ type: "settings.request" }, "settings.state");
+    assert.ok(initial.type === "settings.state" && initial.profiles.includes("Profile 2"));
+    await update({ permissionMode: "manual", language: "hi-IN", browserProfile: "Profile 2" });
+    const approval = await ask("approval.requested");
+    assert.ok(approval.type === "approval.requested");
+    assert.deepEqual(approval.preview.args, { path: folder });
+    assert.equal(existsSync(folder), false);
+    await exchange({ type: "approval.decision", approvalId: approval.approvalId, decision: "approve" }, "task.finished");
+    assert.ok(existsSync(folder));
+    await update({ permissionMode: "smart" });
+    const second = path.join(dir, "smart");
+    proposal.arguments = JSON.stringify({ path: second });
+    await ask("task.finished");
+    assert.ok(existsSync(second));
+    proposal = { name: "browser_open_url", arguments: JSON.stringify({ url: "https://example.com", profile: "Default" }) };
+    const browser = await ask("approval.requested");
+    assert.ok(browser.type === "approval.requested");
+    assert.deepEqual(browser.preview.args, { url: "https://example.com", profile: "Profile 2" });
+    await exchange({ type: "approval.decision", approvalId: browser.approvalId, decision: "deny" }, "task.finished");
+    await update({ permissionMode: "full" });
+    const manifest = agent.registry.getTool("browser_open_url")!.manifest;
+    const input = { taskId: "t", stepId: "s", server: "local", tool: manifest.name, manifestEntry: manifest };
+    assert.equal((await agent.gate.evaluate({ ...input, args: { url: "https://example.com" } })).outcome, "allow");
+    assert.equal((await agent.gate.evaluate({ ...input, args: { url: "file:///blocked" } })).outcome, "deny");
+    await exchange({ type: "tts.request", text: "demo", language: "en-IN" }, "tts.unsupported");
+    await exchange({ type: "voice.audio", mime: "audio/webm", base64: "AA==" }, "voice.transcript");
+    assert.deepEqual(voiceCalls, ["hi-IN", "hi-IN"]);
+    await update({ privacy: true });
+    const count = modelCalls;
+    for (const request of [
+      { type: "user.message", text: "private", source: "text" },
+      { type: "task.resume", taskId: "private" },
+      { type: "tts.request", text: "private", language: "hi-IN" },
+      { type: "voice.audio", mime: "audio/webm", base64: "AA==" },
+    ] as const) {
+      const reply = await exchange(request, "error");
+      assert.ok(reply.type === "error" && reply.message.includes("Privacy Mode"));
+    }
+    assert.equal(modelCalls, count);
+    assert.equal(voiceCalls.length, 2);
+    assert.deepEqual(new AgentSettings().current, { permissionMode: "full", language: "hi-IN", browserProfile: "Profile 2", privacy: true });
+    ws.close();
+  } finally {
+    await agent.shutdown();
+  }
+});

@@ -79,6 +79,7 @@ export interface PolicyApprovalGateOptions {
   invokePreview: PreviewInvoker;
   store?: StoreApi;
   approvalTtlSeconds?: number;
+  permissionMode?: () => "manual" | "smart" | "full";
   now?: () => number;
   onInvalidated?: (approvalId: string, reason: string) => void;
 }
@@ -95,7 +96,10 @@ export class PolicyApprovalGate {
   /** In-memory only: approvals are NEVER persisted as reusable tokens across restarts. */
   private readonly pending = new Map<string, PendingApprovalState>();
 
+  private readonly permissionMode: NonNullable<PolicyApprovalGateOptions["permissionMode"]>;
+
   constructor(options: PolicyApprovalGateOptions) {
+    this.permissionMode = options.permissionMode ?? (() => "smart");
     this.approvalSecret = options.approvalSecret;
     this.scopeConfig = options.scopeConfig;
     this.invokePreview = options.invokePreview;
@@ -148,8 +152,11 @@ export class PolicyApprovalGate {
       };
     }
 
-    // 4. READ and ROUTINE actions inside granted scope proceed without per-task approval.
-    if (!classification.requiresApproval) {
+    // Apply autonomy preferences only after hard restrictions and scope checks.
+    const mode = this.permissionMode();
+    const reviewRoutine = !classification.requiresApproval && classification.riskClass === "ROUTINE" &&
+      (mode === "manual" || (mode === "smart" && ["browser_open_url", "app_launch"].includes(input.tool)));
+    if (!classification.requiresApproval && !reviewRoutine) {
       return {
         outcome: "allow",
         riskClass: classification.riskClass as "READ" | "ROUTINE",
@@ -157,13 +164,15 @@ export class PolicyApprovalGate {
       };
     }
 
-    // 5. CONSEQUENTIAL actions: call previewTool to build exact preview + resolvedArgs.
-    const previewTool = input.manifestEntry.previewTool!;
+    // Routine reviews bind the provided arguments. Consequential reviews resolve the live target.
+    const previewTool = reviewRoutine ? "" : input.manifestEntry.previewTool!;
+    const reason = reviewRoutine ? "Your permission mode requires approval for this action." : classification.reason;
     const built = await this.buildExactPreviewAndResolvedArgs(
       input.server,
       input.tool,
       previewTool,
-      input.args
+      input.args,
+      input.manifestEntry.reversible
     );
     if (!built.ok) {
       return {
@@ -191,7 +200,7 @@ export class PolicyApprovalGate {
       resolvedArgs: built.resolvedArgs,
       argsHash,
       preview: built.preview,
-      reason: classification.reason,
+      reason,
       expiresAt,
       createdAt,
       status: "pending",
@@ -207,7 +216,7 @@ export class PolicyApprovalGate {
         tool: input.tool,
         argsHash,
         preview: built.preview,
-        reason: classification.reason,
+        reason,
         expiresAt,
         createdAt,
       });
@@ -217,7 +226,7 @@ export class PolicyApprovalGate {
       outcome: "require_approval",
       approvalId,
       preview: built.preview,
-      reason: classification.reason,
+      reason,
       expiresAt,
       argsHash,
     };
@@ -379,11 +388,16 @@ export class PolicyApprovalGate {
     server: string,
     tool: string,
     previewTool: string,
-    args: Record<string, unknown>
+    args: Record<string, unknown>,
+    routineReversible = false
   ): Promise<
     | { ok: true; preview: ApprovalPreview; resolvedArgs: Record<string, unknown> }
     | { ok: false; reason: string }
   > {
+    if (previewTool === "") {
+      return { ok: true, resolvedArgs: { ...args }, preview: { title: tool, args: { ...args },
+        impact: `Run ${tool} with the displayed arguments.`, reversible: routineReversible } };
+    }
     let raw: Record<string, unknown>;
     try {
       raw = await this.invokePreview(server, previewTool, args);
@@ -395,6 +409,9 @@ export class PolicyApprovalGate {
     }
 
     if (tool === "gmail_send_draft") {
+      if (raw.untrusted === true && raw.content && typeof raw.content === "object") {
+        raw = raw.content as Record<string, unknown>;
+      }
       const draftId = String(raw.draftId ?? args.draftId ?? "");
       const to = String(raw.to ?? raw.recipient ?? "");
       const subject = String(raw.subject ?? "");

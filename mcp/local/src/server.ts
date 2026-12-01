@@ -233,7 +233,7 @@ export function buildMcpServer(core: LocalServerCore): McpServer {
   register(
     "browser_open_url",
     "Open an HTTP/HTTPS URL in Chrome (ROUTINE; other schemes refused).",
-    { url: z.string() },
+    { url: z.string(), profile: z.string().optional() },
     async (args) => core.callTool("browser_open_url", args),
   );
   register(

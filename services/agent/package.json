@@ -9,12 +9,13 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "dev": "tsx src/main.ts",
     "start": "node dist/main.js",
-    "test": "node --test --import tsx test/policy.test.ts test/runtime.test.ts src/voice/test/languages.test.ts",
+    "test": "node --test --import tsx test/policy.test.ts test/runtime.test.ts test/persistence.test.ts test/settings.integration.test.ts src/voice/test/languages.test.ts",
     "smoke:glm": "tsx src/llm/glm-client.ts --smoke"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.4",
-    "@pengu/contracts": "workspace:*"
+    "@pengu/contracts": "workspace:*",
+    "@pengu/store": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^20.14.0",

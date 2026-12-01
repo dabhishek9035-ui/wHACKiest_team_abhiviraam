@@ -130,6 +130,8 @@ export interface StoreApi {
   }): Promise<TaskRecord>;
   getTask(taskId: string): Promise<TaskRecord | null>;
   listTasks(filter?: { status?: TaskState }): Promise<TaskSummaryItem[]>;
+  /** Latest turns in creation order, oldest first. */
+  listRecentTasks?(limit: number): Promise<TaskSummaryItem[]>;
   listPending(): Promise<TaskSummaryItem[]>;
   appendStep(
     step: Omit<StepRecord, "createdAt" | "updatedAt">

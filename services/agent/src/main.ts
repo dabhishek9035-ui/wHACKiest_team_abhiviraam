@@ -29,10 +29,11 @@ import { AgentRuntimeLoop } from "./runtime/loop.js";
 import { resolveWsAuthToken } from "./server/auth.js";
 import { AgentWsServer } from "./server/ws.js";
 import { createVoiceService } from "./voice/routes.js";
+import { openAgentStore } from "./store.js";
+import { AgentSettings } from "./settings.js";
 
 /**
- * Fallback in-memory StoreApi used only when M4's @pengu/store SQLite adapter
- * is not injected (e.g., standalone M1 startup before G2/G3 merge).
+ * Ephemeral StoreApi for callers that explicitly request it, including runtime tests.
  */
 export function createFallbackMemoryStore(): StoreApi {
   const tasks = new Map<string, TaskRecord>();
@@ -58,6 +59,8 @@ export function createFallbackMemoryStore(): StoreApi {
       request: task.request,
       status: task.status,
       steps: taskSteps,
+      summary: task.summary,
+      unresolved: task.unresolved,
       pauseReason: task.pauseReason ?? cp?.pauseReason,
       updatedAt: task.updatedAt,
       outputRefs: cp?.outputRefs,
@@ -173,8 +176,30 @@ export async function startAgent(options: StartAgentOptions = {}) {
     );
   }
 
-  const store = options.store ?? createFallbackMemoryStore();
   const registry = new McpToolRegistry();
+  let closeOwnedStore = () => {};
+  async function openOwnedStore() {
+    const owned = await openAgentStore();
+    closeOwnedStore = owned.close;
+    return owned;
+  }
+  const store = options.store ?? await openOwnedStore();
+  try {
+    return await startServices(options, store, registry, sarvamApiKey, approvalSecret, wsAuthToken, closeOwnedStore);
+  } catch (error) {
+    try {
+      await registry.closeAll();
+    } finally {
+      closeOwnedStore();
+    }
+    throw error;
+  }
+}
+
+async function startServices(
+  options: StartAgentOptions, store: StoreApi, registry: McpToolRegistry,
+  sarvamApiKey: string, approvalSecret: string, wsAuthToken: string, closeOwnedStore: () => void,
+) {
 
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
   const projectRoot = path.resolve(currentDir, "../../../");
@@ -237,7 +262,9 @@ export async function startAgent(options: StartAgentOptions = {}) {
   let wsServer: AgentWsServer;
   let gmailAuthProcess: ChildProcess | null = null;
 
+  const settings = new AgentSettings();
   const gate = new PolicyApprovalGate({
+    permissionMode: () => settings.current.permissionMode,
     approvalSecret,
     scopeConfig,
     store,
@@ -257,9 +284,15 @@ export async function startAgent(options: StartAgentOptions = {}) {
     },
   });
 
-  const glm = createGlmClient({ apiKey: sarvamApiKey });
+  let glm: ReturnType<typeof createGlmClient> | undefined;
   const runtime = new AgentRuntimeLoop({
-    glm,
+    glm: { complete(messages, tools) {
+      settings.requireCloud();
+      glm ??= createGlmClient({ apiKey: sarvamApiKey });
+      return glm.complete(messages.map(m => m.role === "system"
+        ? { ...m, content: m.content + "\nRespond in the interaction language " + settings.current.language + "." } : m), tools);
+    } },
+    browserProfile: () => settings.current.browserProfile,
     registry,
     gate,
     store,
@@ -273,6 +306,7 @@ export async function startAgent(options: StartAgentOptions = {}) {
     runtime,
     store,
     voice: options.voice ?? createVoiceService(),
+    settings,
     isGmailConnected,
     startGmailAuth: () => {
       if (gmailAuthProcess && gmailAuthProcess.exitCode === null) return false;
@@ -324,14 +358,18 @@ export async function startAgent(options: StartAgentOptions = {}) {
       gmailAuthProcess.kill();
       gmailAuthProcess = null;
     }
-    await wsServer.stop();
-    await registry.closeAll();
+    try {
+      await wsServer.stop();
+      await registry.closeAll();
+    } finally {
+      closeOwnedStore();
+    }
   };
 
   process.once("SIGINT", () => void shutdown().finally(() => process.exit(0)));
   process.once("SIGTERM", () => void shutdown().finally(() => process.exit(0)));
 
-  return { wsServer, runtime, registry, gate, store, shutdown };
+  return { bound, wsServer, runtime, registry, gate, store, shutdown };
 }
 
 if (

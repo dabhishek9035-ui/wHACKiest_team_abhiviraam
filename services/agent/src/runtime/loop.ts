@@ -16,6 +16,7 @@ import {
 import type { GlmClient } from "../llm/glm-client.js";
 import {
   buildSystemPrompt,
+  recentConversation,
   buildUserTurnMessage,
   formatToolOutputForLlm,
   type ChatMessage,
@@ -53,6 +54,7 @@ export interface AgentRuntimeOptions {
   checkAuthHealth?: () => Promise<{ ok: boolean; reason?: string }>;
   emit: (event: ServerEvent) => void;
   maxTurns?: number;
+  browserProfile?: () => string;
 }
 
 export class AgentRuntimeLoop {
@@ -63,12 +65,14 @@ export class AgentRuntimeLoop {
   private readonly emit: (event: ServerEvent) => void;
   private readonly resumer: TaskResumer;
   private readonly maxTurns: number;
+  private readonly browserProfile?: () => string;
 
   private readonly activeTasks = new Map<string, ActiveTaskContext>();
   private readonly approvalToTask = new Map<string, string>();
 
   constructor(options: AgentRuntimeOptions) {
     this.glm = options.glm;
+    this.browserProfile = options.browserProfile;
     this.registry = options.registry;
     this.gate = options.gate;
     this.store = options.store;
@@ -89,6 +93,9 @@ export class AgentRuntimeLoop {
     source: MessageSource;
   }): Promise<string> {
     const taskId = input.taskId ?? `task_${randomUUID()}`;
+    const recent = this.store.listRecentTasks
+      ? await this.store.listRecentTasks(4)
+      : (await this.store.listTasks()).slice(-4);
     await this.store.createTask({
       taskId,
       request: input.text,
@@ -103,6 +110,7 @@ export class AgentRuntimeLoop {
       request: input.text,
       messages: [
         { role: "system", content: buildSystemPrompt() },
+        ...recentConversation(recent),
         buildUserTurnMessage(input.text, input.source),
       ],
       steps: [],
@@ -173,6 +181,13 @@ export class AgentRuntimeLoop {
       return;
     }
 
+    if (step.tool === "browser_open_url" && this.browserProfile && step.args?.profile !== this.browserProfile()) {
+      await this.finishTask(ctx, "Browser profile changed. Request a fresh browser action.", { paused: true });
+      return;
+    }
+    if (step.tool === "gmail_send_draft" && resolution.pending) {
+      step.args = { ...resolution.pending.resolvedArgs };
+    }
     // Execute approved consequential tool with server-side HMAC token injection.
     await this.executeToolStep(ctx, step, toolCallId, resolution.token);
 
@@ -354,6 +369,9 @@ export class AgentRuntimeLoop {
     toolCallId: string
   ): Promise<boolean> {
     const reg = this.registry.getTool(step.tool);
+    if (step.tool === "browser_open_url" && this.browserProfile) {
+      step.args = { ...step.args, profile: this.browserProfile() };
+    }
     const gateDecision = await this.gate.evaluate({
       taskId: ctx.taskId,
       stepId: step.stepId,

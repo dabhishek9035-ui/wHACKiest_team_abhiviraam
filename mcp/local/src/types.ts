@@ -10,6 +10,7 @@
 
 /** Stable error codes. `denied` codes are policy refusals, never approvable. */
 export type ToolErrorCode =
+  | "invalid_profile"
   | "config_invalid"
   | "path_outside_scope"
   | "path_traversal"

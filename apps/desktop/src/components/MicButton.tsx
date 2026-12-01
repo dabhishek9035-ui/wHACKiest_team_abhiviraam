@@ -19,7 +19,7 @@ export function MicButton({ send }: { send: (event: { type: string; [key: string
         const blob = new Blob(chunks, { type: media.mimeType || "audio/webm" });
         if (!blob.size) { setNotice("No audio was captured."); return; }
         const base64 = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(",")[1] ?? ""); reader.onerror = () => reject(reader.error); reader.readAsDataURL(blob); });
-        send({ type: "voice.audio", mime: blob.type, base64, languageHint: "en-IN" }); setNotice("Audio sent. The transcript will appear here before you continue.");
+        send({ type: "voice.audio", mime: blob.type, base64 }); setNotice("Audio sent. The transcript will appear here before you continue.");
       };
       media.start(); setBusy(true); setNotice("Listening… select Stop when you are done.");
     } catch { setNotice("Microphone access was unavailable. Check the app's microphone permission."); }

@@ -47,6 +47,8 @@ export interface TaskStepSummary {
  * Must never include secrets or unnecessary private message contents.
  */
 export interface TaskSummaryItem {
+  summary?: string;
+  unresolved?: string[];
   taskId: string;
   request: string;
   status: TaskState;
@@ -96,6 +98,7 @@ export interface VoiceAudioClientEvent {
 }
 
 export interface TtsRequestClientEvent {
+  requestId?: string;
   type: "tts.request";
   text: string;
   language: string;
@@ -109,7 +112,16 @@ export interface GmailAuthStartClientEvent {
   type: "gmail.auth.start";
 }
 
+export interface DesktopSettings {
+  permissionMode: "manual" | "smart" | "full";
+  language: string;
+  privacy: boolean;
+  browserProfile: string;
+}
+
 export type ClientMessage =
+  | { type: "settings.request" }
+  | { type: "settings.update"; patch: Partial<DesktopSettings> }
   | UserMessageClientEvent
   | ApprovalDecisionClientEvent
   | TaskListRequestClientEvent
@@ -181,12 +193,14 @@ export interface VoiceTranscriptServerEvent {
 }
 
 export interface TtsAudioServerEvent {
+  requestId?: string;
   type: "tts.audio";
   mime: string;
   base64: string;
 }
 
 export interface TtsUnsupportedServerEvent {
+  requestId?: string;
   type: "tts.unsupported";
   reason: string;
 }
@@ -198,12 +212,14 @@ export interface GmailAuthStatusServerEvent {
 }
 
 export interface ErrorServerEvent {
+  requestId?: string;
   type: "error";
   code: string;
   message: string;
 }
 
 export type ServerEvent =
+  | { type: "settings.state"; settings: DesktopSettings; profiles: string[]; languages: Record<string, string> }
   | TaskCreatedServerEvent
   | TaskStepServerEvent
   | ApprovalRequestedServerEvent

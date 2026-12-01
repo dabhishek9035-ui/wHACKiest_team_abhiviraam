@@ -14,7 +14,14 @@ export function useAgent() {
     void createAgentTransport((event) => {
       if (!active) return;
       applyServerMessage(event);
-      setEvents((old) => [...old.slice(-199), { ...event, receivedAt: Date.now() }]);
+      setEvents(old => {
+        const next = { ...event, receivedAt: Date.now() };
+        const history = event.type === "settings.state" ? old.filter(e => e.type !== "settings.state") : old;
+        const recent = history.slice(-198);
+        const settings = history.find(e => e.type === "settings.state");
+        if (settings && !recent.includes(settings)) recent.unshift(settings);
+        return [...recent, next];
+      });
     }, setStatus).then((value) => {
       if (!active) return value.close();
       transport = value;

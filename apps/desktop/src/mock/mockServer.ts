@@ -12,6 +12,7 @@ export function createMockTransport(onEvent: (event: ServerEvent) => void, onSta
   return {
     send(event: ClientEvent) {
       switch (event.type) {
+        case "settings.request": emit({ type: "error", code: "SETTINGS_ERROR", message: "Connect to the live agent to manage settings." }); break;
         case "task.list.request": emit({ type: "task.list", tasks: event.filter === "all" ? [...MOCK_PENDING_TASKS, { taskId: "demo-history", request: "Open the project folder", status: "completed", summary: "Folder opened.", steps: [] }] : MOCK_PENDING_TASKS }); break;
         case "user.message": {
           const taskId = `mock-${Date.now()}`;
@@ -35,7 +36,7 @@ export function createMockTransport(onEvent: (event: ServerEvent) => void, onSta
         case "task.resume": emit({ type: "task.step", taskId: String(event.taskId), stepId: "resume", kind: "routine", status: "running", summary: "Resuming after rechecking prior work" }); break;
         case "task.cancel": emit({ type: "task.finished", taskId: String(event.taskId), status: "cancelled", summary: "Task cancelled.", unresolved: [] }); break;
         case "voice.audio": emit({ type: "voice.transcript", text: "Summarize my latest project email", language: "en-IN" }, 300); break;
-        case "tts.request": emit({ type: "tts.unsupported", reason: "Voice playback is unavailable in the UI mock." }); break;
+        case "tts.request": emit({ type: "tts.unsupported", requestId: event.requestId, reason: "Voice playback is unavailable in the UI mock." }); break;
         default: void delay(0);
       }
     },

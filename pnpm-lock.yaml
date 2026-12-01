@@ -122,6 +122,9 @@ importers:
       '@pengu/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@pengu/store':
+        specifier: workspace:*
+        version: link:../../packages/store
     devDependencies:
       '@types/node':
         specifier: ^20.14.0

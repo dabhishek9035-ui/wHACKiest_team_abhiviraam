@@ -36,6 +36,7 @@ export async function createAgentTransport(
       socket.onopen = () => {
         retry = 0;
         onStatus("connected");
+        socket?.send(JSON.stringify({ type: "settings.request" }));
         while (backlog.length) socket?.send(JSON.stringify(backlog.shift()));
       };
       socket.onmessage = (message) => {
@@ -58,6 +59,7 @@ export async function createAgentTransport(
   return {
     send(event) {
       if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(event));
+      else if (event.type === "settings.update") onEvent({ type: "error", code: "SETTINGS_ERROR", message: "Disconnected. Reconnect to change settings." });
       else if (backlog.length < 50) backlog.push(event);
     },
     close() { stopped = true; window.clearTimeout(retryTimer); socket?.close(); },

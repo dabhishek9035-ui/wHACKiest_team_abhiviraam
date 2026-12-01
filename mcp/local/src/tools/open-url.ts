@@ -11,7 +11,7 @@
 import { openInChrome } from "../platform/windows.js";
 import { LocalToolError, type ToolContext, type ToolResult } from "../types.js";
 
-export function openUrl(ctx: ToolContext, args: { url?: unknown }): ToolResult {
+export function openUrl(ctx: ToolContext, args: { url?: unknown; profile?: unknown }): ToolResult {
   if (typeof args.url !== "string" || args.url.trim() === "") {
     throw new LocalToolError("invalid_url", "browser_open_url: 'url' is required");
   }
@@ -34,12 +34,17 @@ export function openUrl(ctx: ToolContext, args: { url?: unknown }): ToolResult {
     throw new LocalToolError("host_blocked", "host is blocked by policy");
   }
 
-  const { pid } = openInChrome(parsed.toString(), ctx.chromePath, ctx.env);
+  const profile = args.profile ?? "Default";
+  if (typeof profile !== "string" || !/^(Default|Profile [1-9][0-9]*)$/.test(profile)) {
+    throw new LocalToolError("invalid_profile", "Select a valid Chrome profile.");
+  }
+  const { pid } = openInChrome(parsed.toString(), ctx.chromePath, ctx.env, profile);
   const result: ToolResult = {
     ok: true,
     tool: "browser_open_url",
     url: parsed.toString(),
     openedIn: "chrome",
+    profile,
     verifiable: false,
     note: "launch observed locally only; whether the page actually loaded cannot be verified, so resume treats this as unknown",
   };

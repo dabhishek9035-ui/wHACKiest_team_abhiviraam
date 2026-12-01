@@ -73,13 +73,6 @@ export function PetWindow() {
   useEffect(() => subscribePetState(setPetState), []);
 
   useEffect(() => {
-    const audioEvent = [...agent.events].reverse().find((event) => event.type === "tts.audio");
-    if (!audioEvent || !audioEvent.base64 || !audioEvent.mime) return;
-    const audio = new Audio(`data:${String(audioEvent.mime)};base64,${String(audioEvent.base64)}`);
-    void audio.play().catch(() => undefined);
-  }, [agent.events]);
-
-  useEffect(() => {
     let cancelled = false;
     void loadAppliedAvatarSrc(persistence, PENGU_DEFAULT_SRC).then((loaded) => {
       if (cancelled) return;
@@ -172,7 +165,7 @@ export function PetWindow() {
 
   return (
     <div className={`pet-shell panel-${panel}`}>
-      {panel === "composer" ? <Composer onClose={() => show("pet")} send={agent.send} events={agent.events} /> : null}
+      {panel === "composer" ? <Composer onReview={() => show("workspace")} onClose={() => show("pet")} send={agent.send} events={agent.events} /> : null}
       {panel === "workspace" ? (
         <Workspace
           onClose={() => show("pet")}

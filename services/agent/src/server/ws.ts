@@ -16,6 +16,7 @@ import {
 import type { AgentRuntimeLoop } from "../runtime/loop.js";
 import { extractTokenFromRequest, verifyWsAuthToken } from "./auth.js";
 
+import type { AgentSettings } from "../settings.js";
 const WS_MAGIC_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
 export interface AgentWsServerOptions {
@@ -25,6 +26,7 @@ export interface AgentWsServerOptions {
   runtime: AgentRuntimeLoop;
   store: StoreApi;
   voice?: VoiceService;
+  settings?: AgentSettings;
   isGmailConnected?: () => boolean | Promise<boolean>;
   startGmailAuth?: () => boolean;
 }
@@ -71,6 +73,8 @@ export class AgentWsServer {
   private readonly runtime: AgentRuntimeLoop;
   private readonly store: StoreApi;
   private readonly voice?: VoiceService;
+  private readonly settings?: AgentSettings;
+  private activeRequests = 0;
   private readonly isGmailConnected: () => boolean | Promise<boolean>;
   private readonly startGmailAuth?: () => boolean;
   private readonly server: Server;
@@ -84,6 +88,7 @@ export class AgentWsServer {
     this.runtime = options.runtime;
     this.store = options.store;
     this.voice = options.voice;
+    this.settings = options.settings;
     this.isGmailConnected = options.isGmailConnected ?? (() => false);
     this.startGmailAuth = options.startGmailAuth;
 
@@ -248,8 +253,20 @@ export class AgentWsServer {
       return;
     }
 
+    const active = ["user.message", "approval.decision", "task.resume", "voice.audio", "tts.request"].includes(msg?.type);
+    if (active) this.activeRequests++;
     try {
+      if (active && !(msg.type === "approval.decision" && msg.decision === "deny")) this.settings?.requireCloud();
       switch (msg.type) {
+        case "settings.request":
+          if (this.settings) this.sendTo(client, this.settings.snapshot());
+          break;
+        case "settings.update":
+          if (!this.settings) throw new Error("Settings unavailable.");
+          if (this.activeRequests) throw new Error("An operation is in progress. Try changing settings when it finishes.");
+          this.settings.update(msg.patch);
+          this.broadcast(this.settings.snapshot());
+          break;
         case "user.message":
           await this.runtime.handleUserMessage({
             taskId: msg.taskId,
@@ -319,7 +336,7 @@ export class AgentWsServer {
           const transcript = await this.voice.transcribe({
             audio: msg.base64,
             mime: msg.mime,
-            languageHint: msg.languageHint,
+            languageHint: this.settings?.current.language ?? msg.languageHint,
           });
           this.sendTo(client, {
             type: "voice.transcript",
@@ -334,22 +351,25 @@ export class AgentWsServer {
           if (!this.voice) {
             this.sendTo(client, {
               type: "tts.unsupported",
+              requestId: msg.requestId,
               reason: "Voice TTS service is not mounted.",
             });
             return;
           }
           const synth = await this.voice.synthesize({
             text: msg.text,
-            language: msg.language,
+            language: this.settings?.current.language ?? msg.language,
           });
           if (isSynthesizeUnsupported(synth)) {
             this.sendTo(client, {
               type: "tts.unsupported",
+              requestId: msg.requestId,
               reason: synth.reason,
             });
           } else {
             this.sendTo(client, {
               type: "tts.audio",
+              requestId: msg.requestId,
               mime: synth.mime,
               base64: synth.audioBase64,
             });
@@ -367,9 +387,12 @@ export class AgentWsServer {
     } catch (err) {
       this.sendTo(client, {
         type: "error",
-        code: "INTERNAL_ERROR",
+        requestId: msg?.type === "tts.request" ? msg.requestId : undefined,
+        code: msg?.type === "settings.update" ? "SETTINGS_ERROR" : "INTERNAL_ERROR",
         message: err instanceof Error ? err.message : String(err),
       });
+    } finally {
+      if (active) this.activeRequests--;
     }
   }
 }
