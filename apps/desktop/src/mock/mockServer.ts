@@ -2,6 +2,7 @@
 // purpose: in-process mock matching the UI side of the section 7.1 event contract.
 import type { ClientEvent, ConnectionState, EventTransport, ServerEvent } from "../state/wsClient";
 import { MOCK_PENDING_TASKS, MOCK_SEND_PREVIEW } from "./scriptedEvents";
+import { createMockPeers } from "./mockPeers";
 
 const delay = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 export function createMockTransport(onEvent: (event: ServerEvent) => void, onStatus: (status: ConnectionState) => void): EventTransport {
@@ -9,8 +10,10 @@ export function createMockTransport(onEvent: (event: ServerEvent) => void, onSta
   let activeApprovalTask = "demo-approval";
   onStatus("connected");
   const emit = (event: ServerEvent, wait = 0) => { window.setTimeout(() => { if (!closed) onEvent(event); }, wait); };
+  const peers = createMockPeers(emit);
   return {
     send(event: ClientEvent) {
+      if (peers.handle(event)) return;
       switch (event.type) {
         case "settings.request": emit({ type: "error", code: "SETTINGS_ERROR", message: "Connect to the live agent to manage settings." }); break;
         case "task.list.request": emit({ type: "task.list", tasks: event.filter === "all" ? [...MOCK_PENDING_TASKS, { taskId: "demo-history", request: "Open the project folder", status: "completed", summary: "Folder opened.", steps: [] }] : MOCK_PENDING_TASKS }); break;

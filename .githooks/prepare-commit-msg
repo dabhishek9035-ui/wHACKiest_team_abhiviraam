@@ -1,0 +1,4 @@
+#!/bin/sh
+# Git supplies a source for explicit messages, amendments, merges and squashes.
+[ -z "$2" ] || exit 0
+exec node .githooks/classify.mjs "$1"

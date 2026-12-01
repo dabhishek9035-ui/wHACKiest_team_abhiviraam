@@ -26,6 +26,7 @@ import { createGlmClient } from "./llm/glm-client.js";
 import { McpToolRegistry } from "./mcp/registry.js";
 import { PolicyApprovalGate } from "./policy/approval-gate.js";
 import type { ScopeConfig } from "./policy/scope.js";
+import { stagedInspection } from "./runtime/staged-inspection.js";
 import { AgentRuntimeLoop } from "./runtime/loop.js";
 import { resolveWsAuthToken } from "./server/auth.js";
 import { AgentWsServer } from "./server/ws.js";
@@ -304,6 +305,8 @@ async function startServices(
   let glm: ReturnType<typeof createGlmClient> | undefined;
   const runtime = new AgentRuntimeLoop({
     glm: { complete(messages, tools) {
+      const inspection = stagedInspection(messages, tools);
+      if (inspection) return Promise.resolve(inspection);
       const current = settings.current;
       const now = new Date();
       const timeContext = " Current date and time: " + now.toISOString() + ". System time zone: " +

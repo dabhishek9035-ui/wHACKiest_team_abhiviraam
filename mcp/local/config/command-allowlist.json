@@ -7,6 +7,17 @@
   },
   "commands": [
     {
+      "id": "git.staged",
+      "description": "Inspect the Git index for a repository or one staged file using Pengu's Brownie classifier",
+      "purpose": "Identify the pre-commit hook and classify staged changes",
+      "impact": "Read-only inspection of the requested repository",
+      "allowInFullAccess": true,
+      "executable": "powershell.exe",
+      "cwd": "%PENGU_PROJECT_ROOT%",
+      "baseArgs": ["-NoProfile", "-NonInteractive", "-File", ".githooks/inspect-staged.ps1"],
+      "args": [{ "name": "target", "required": false, "pattern": "^[A-Za-z]:[\\\\/][^\\r\\n\\u0000]*$" }]
+    },
+    {
       "id": "sys.time",
       "description": "Show the current local date/time",
       "purpose": "Report the machine's current local time (read-only query)",

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, realpathSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -159,6 +160,26 @@ test("desktop settings control live agent approvals, scoped folder creation, lan
       await exchange({ type: "approval.decision", approvalId: prompt.approvalId, decision: "deny" }, "task.finished");
     }
     await update({ permissionMode: "full" });
+    if (process.platform === "win32") {
+      const repo = path.join(dir, "other repo");
+      mkdirSync(repo);
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" });
+      git("init", "-q");
+      const file = path.join(repo, "feature.js");
+      writeFileSync(file, "export function login() {}");
+      git("add", "feature.js");
+      writeFileSync(file, "export function unstagedVersion() {}");
+      const before = git("ls-files", "--stage");
+      const inspect = (text: string) => exchange({ type: "user.message", source: "text", text }, "task.finished");
+      for (const text of [`git -C "${repo}" hook run pre-commit`, `classify staged changes in "${file}"`]) {
+        const result = await inspect(text);
+        assert.ok(result.type === "task.finished" && result.status === "completed" && result.summary?.includes("whack: add login in feature.js"), JSON.stringify(result));
+      }
+      assert.equal(git("ls-files", "--stage"), before);
+      git("rm", "--cached", "-f", "feature.js");
+      const empty = await inspect(`inspect staged changes in "${repo}"`);
+      assert.ok(empty.type === "task.finished" && empty.summary?.includes("No staged changes"), JSON.stringify(empty));
+    }
     proposal = { name: "shell_run_restricted", arguments: JSON.stringify({ commandId: "sys.time" }) };
     const diagnostic = await ask("task.finished");
     assert.ok(diagnostic.type === "task.finished" && diagnostic.status === "completed");

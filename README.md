@@ -185,3 +185,17 @@ pnpm.cmd --filter @pengu/local-mcp test
 - **Voice upload rejected:** the agent strips MediaRecorder codec parameters and sends the base MIME type (for example, `audio/webm`).
 
 For architecture and event details, see `docs/STRUCTURE.md`, `docs/CONTRACTS.md`, and `docs/INTEGRATION.md`.
+
+## Brownie Challenge commit suggestions
+
+Enable the hooks once per clone with `git config --local core.hooksPath .githooks` (Git and Node.js 18.18+). This selects the hook directory for the clone; if you already have custom hooks, integrate these entry points with them.
+
+Stage your changes and run `git commit`. The pre-commit hook examines the index and prints its suggested subject. Git opens the suggestion in your editor: keep or edit the prefix and description, then save and close to approve. Clear the message to cancel. An explicit `git commit -m` keeps your own subject.
+
+The classifier uses staged paths, change types, and added code to choose among whack, unbreak, polish, brainwave, experiment, blueprint, scribble, tune, and checkpoint. For mixed changes it reports alternative prefixes. Each file has one vote split among its matches; ties follow staged diff order and rule order. Ordinary code changes with no specific signal default to whack for developer review. Classification runs locally.
+
+### Inspect staged changes from Pengu on Windows
+
+In chat, enter `git hook run pre-commit` for Pengu itself, `git -C "C:\Projects\my repo" hook run pre-commit` for another repository, or `classify staged changes in "C:\Projects\my repo\src\login.ts"` for one file. Pengu runs its bundled classifier through PowerShell. The reply includes the target's configured hook location when present, the suggested commit subject, and any competing categories. A repo with no installed hook can still be inspected.
+
+The command uses the existing PowerShell permission settings. Smart and Manual modes show the command for approval; Full Access permits this read-only check directly. Privacy Mode and isolated capsules restrict shell access. Inspection reads the index without staging files, creating commits, pushing, or executing scripts supplied by the target repository.
