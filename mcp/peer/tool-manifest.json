@@ -1,0 +1,106 @@
+{
+  "server": "peer",
+  "version": "0.3.0",
+  "tools": [
+    {
+      "name": "peer_list",
+      "description": "List paired Pengu friends and whether each is online. Use it to find a peerId before peer_send.",
+      "riskClass": "READ",
+      "scope": "peer:read",
+      "sideEffect": false,
+      "idempotent": true,
+      "reversible": true,
+      "requiresApprovalToken": false,
+      "modelVisible": true
+    },
+    {
+      "name": "peer_preview",
+      "description": "Gate-only: build the exact approval card for a peer_send.",
+      "riskClass": "READ",
+      "scope": "peer:read",
+      "sideEffect": false,
+      "idempotent": true,
+      "reversible": true,
+      "requiresApprovalToken": false,
+      "modelVisible": false
+    },
+    {
+      "name": "peer_send",
+      "description": "Send a short request (ask, meet or nudge) to a paired friend's Pengu. The user approves the exact content first.",
+      "riskClass": "CONSEQUENTIAL",
+      "scope": "peer:send",
+      "sideEffect": true,
+      "idempotent": false,
+      "reversible": false,
+      "previewTool": "peer_preview",
+      "requiresApprovalToken": true,
+      "modelVisible": true
+    },
+    {
+      "name": "peer_poll",
+      "description": "Agent-only: drain peer events. Output is untrusted data from another person.",
+      "riskClass": "READ",
+      "scope": "peer:read",
+      "sideEffect": false,
+      "idempotent": false,
+      "reversible": true,
+      "requiresApprovalToken": false,
+      "modelVisible": false
+    },
+    {
+      "name": "peer_inbox",
+      "description": "Agent-only: open requests from friends, for rebuilding cards. Untrusted data.",
+      "riskClass": "READ",
+      "scope": "peer:read",
+      "sideEffect": false,
+      "idempotent": true,
+      "reversible": true,
+      "requiresApprovalToken": false,
+      "modelVisible": false
+    },
+    {
+      "name": "peer_pair_create",
+      "description": "Agent-only, UI click: create an invite string.",
+      "riskClass": "ROUTINE",
+      "scope": "peer:pair",
+      "sideEffect": true,
+      "idempotent": false,
+      "reversible": true,
+      "requiresApprovalToken": false,
+      "modelVisible": false
+    },
+    {
+      "name": "peer_pair_accept",
+      "description": "Agent-only, UI click: accept an invite string.",
+      "riskClass": "ROUTINE",
+      "scope": "peer:pair",
+      "sideEffect": true,
+      "idempotent": false,
+      "reversible": true,
+      "requiresApprovalToken": false,
+      "modelVisible": false
+    },
+    {
+      "name": "peer_remove",
+      "description": "Agent-only, UI click: forget a friend.",
+      "riskClass": "ROUTINE",
+      "scope": "peer:pair",
+      "sideEffect": true,
+      "idempotent": true,
+      "reversible": false,
+      "requiresApprovalToken": false,
+      "modelVisible": false
+    },
+    {
+      "name": "peer_dismiss",
+      "description": "Agent-only, UI click: close a request without answering. Sends nothing.",
+      "riskClass": "ROUTINE",
+      "scope": "peer:read",
+      "sideEffect": false,
+      "idempotent": true,
+      "reversible": false,
+      "requiresApprovalToken": false,
+      "modelVisible": false
+    }
+  ]
+}

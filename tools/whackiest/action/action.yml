@@ -1,0 +1,29 @@
+name: wHACKiest personalized README
+description: Analyze a repository and maintain its project-specific README section
+inputs:
+  commit:
+    description: Commit and push README updates
+    required: false
+    default: 'true'
+  push:
+    description: Push the generated README commit to the current branch
+    required: false
+    default: 'true'
+  use_llm:
+    description: Opt in to LLM prose refinement (requires WHACK_LLM_* environment values)
+    required: false
+    default: 'false'
+outputs:
+  changed:
+    description: Whether the managed README section changed
+    value: ${{ steps.generate.outputs.changed }}
+runs:
+  using: composite
+  steps:
+    - id: generate
+      shell: bash
+      env:
+        WHACK_COMMIT_README: ${{ inputs.commit }}
+        WHACK_PUSH_README: ${{ inputs.push }}
+        WHACK_USE_LLM: ${{ inputs.use_llm }}
+      run: node "$GITHUB_ACTION_PATH/index.mjs"

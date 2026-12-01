@@ -96,34 +96,34 @@ export class McpToolRegistry {
     return registered;
   }
 
-  async loadFromConfigFile(configPath: string, capsuleFolder?: string, credentialDir?: string): Promise<void> {
+  async loadFromConfigFile(configPath: string): Promise<void> {
     const raw = await readFile(configPath, "utf8");
     const parsed = JSON.parse(raw) as ServersConfigFile;
     const baseDir = path.dirname(configPath);
 
+    // One broken server must not take the others down with it.
+    const failures: string[] = [];
     for (const server of parsed.servers) {
-      if (server.enabled === false || (capsuleFolder && !["local", "gmail", "calendar"].includes(server.id))) continue;
-      const manifestAbs = path.resolve(baseDir, server.manifestPath);
-      const manifestRaw = await readFile(manifestAbs, "utf8");
-      const manifest = JSON.parse(manifestRaw) as ToolManifest;
-      if (capsuleFolder && server.id === "local") {
-        const fileTools = new Set(["fs_read_file", "fs_list_dir", "fs_create_folder"]);
-        manifest.tools = manifest.tools.filter(tool => fileTools.has(tool.name));
+      if (server.enabled === false) continue;
+      try {
+        const manifestAbs = path.resolve(baseDir, server.manifestPath);
+        const manifestRaw = await readFile(manifestAbs, "utf8");
+        const manifest = JSON.parse(manifestRaw) as ToolManifest;
+        const resolvedArgs = server.args.map((arg) =>
+          arg.startsWith(".") ? path.resolve(baseDir, arg) : arg
+        );
+        const conn = new McpStdioClient({
+          serverId: server.id,
+          command: server.command,
+          args: resolvedArgs,
+        });
+        await this.registerServer(conn, manifest);
+      } catch (err) {
+        failures.push(`${server.id}: ${err instanceof Error ? err.message : String(err)}`);
       }
-      const resolvedArgs = server.args.map((arg) =>
-        arg.startsWith(".") ? path.resolve(baseDir, arg) : arg
-      );
-      const conn = new McpStdioClient({
-        serverId: server.id,
-        command: server.command,
-        args: resolvedArgs,
-        env: {
-          PENGU_CAPSULE_FOLDER: capsuleFolder ?? "",
-          PENGU_GOOGLE_CREDENTIAL_DIR: credentialDir ?? "",
-          ...(capsuleFolder && { PENGU_APPROVED_ROOTS: capsuleFolder }),
-        },
-      });
-      await this.registerServer(conn, manifest);
+    }
+    if (failures.length) {
+      throw new Error(`Some MCP servers did not start (${failures.join("; ")})`);
     }
   }
 
@@ -140,11 +140,20 @@ export class McpToolRegistry {
   }
 
   /**
+   * Agent-only tools (manifest `modelVisible: false`, e.g. peer_poll, peer_preview)
+   * are never offered to the model, and the runtime refuses them if named.
+   */
+  isModelVisible(toolName: string): boolean {
+    const reg = this.tools.get(toolName);
+    return reg !== undefined && reg.manifest.modelVisible !== false;
+  }
+
+  /**
    * Returns OpenAI-compatible tool definitions safe to pass to GLM.
    * Reserved authorization fields are guaranteed to be absent.
    */
   getModelVisibleTools(): ModelVisibleToolDefinition[] {
-    return this.listRegisteredTools().map((t) => ({
+    return this.listRegisteredTools().filter((t) => t.manifest.modelVisible !== false).map((t) => ({
       type: "function",
       function: {
         name: t.name,

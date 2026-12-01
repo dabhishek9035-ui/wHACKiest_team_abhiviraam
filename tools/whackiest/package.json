@@ -1,0 +1,14 @@
+{
+  "name": "whackiest-tools",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "wHACKiest Brownie Challenge 1: commit review, repository analysis and personalized README automation.",
+  "engines": { "node": ">=18.18" },
+  "bin": { "whack": "./bin/whack.mjs" },
+  "scripts": {
+    "test": "node --test",
+    "analyze": "node bin/whack.mjs analyze",
+    "readme": "node bin/whack.mjs readme"
+  }
+}

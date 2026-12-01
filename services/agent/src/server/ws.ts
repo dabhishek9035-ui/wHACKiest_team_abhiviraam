@@ -1,4 +1,3 @@
-import type { GoogleAuthClientEvent, GoogleAuthStatusServerEvent } from "@pengu/contracts";
 /**
  * owner: M1 (Ronit Kapar)
  * purpose: Authenticated local WebSocket server (127.0.0.1:7777) implementing Section 7.1 JSON protocol and mounting M3 voice routes.
@@ -10,11 +9,14 @@ import type { Duplex } from "node:stream";
 import {
   isSynthesizeUnsupported,
   type ClientMessage,
+  type GoogleAuthClientEvent,
+  type GoogleAuthStatusServerEvent,
   type ServerEvent,
   type StoreApi,
   type VoiceService,
 } from "@pengu/contracts";
 import type { AgentRuntimeLoop } from "../runtime/loop.js";
+import { PeerUserError, type PeerHub } from "../peer/hub.js";
 import { extractTokenFromRequest, verifyWsAuthToken } from "./auth.js";
 
 import type { AgentSettings } from "../settings.js";
@@ -29,6 +31,10 @@ export interface AgentWsServerOptions {
   voice?: VoiceService;
   settings?: AgentSettings;
   googleAuth?: (event: GoogleAuthClientEvent) => Promise<GoogleAuthStatusServerEvent>;
+  isGmailConnected?: () => boolean | Promise<boolean>;
+  startGmailAuth?: () => boolean;
+  /** Pengu Meets Pengu. Absent when the peer server is not configured. */
+  peers?: PeerHub;
 }
 
 interface WsClient {
@@ -74,8 +80,11 @@ export class AgentWsServer {
   private readonly store: StoreApi;
   private readonly voice?: VoiceService;
   private readonly settings?: AgentSettings;
+  private readonly googleAuth?: AgentWsServerOptions["googleAuth"];
   private activeRequests = 0;
-  private readonly googleAuth: AgentWsServerOptions["googleAuth"];
+  private readonly isGmailConnected: () => boolean | Promise<boolean>;
+  private readonly startGmailAuth?: () => boolean;
+  private readonly peers?: PeerHub;
   private readonly server: Server;
   private readonly clients = new Set<WsClient>();
 
@@ -89,6 +98,9 @@ export class AgentWsServer {
     this.voice = options.voice;
     this.settings = options.settings;
     this.googleAuth = options.googleAuth;
+    this.isGmailConnected = options.isGmailConnected ?? (() => false);
+    this.startGmailAuth = options.startGmailAuth;
+    this.peers = options.peers;
 
     this.server = http.createServer((_req, res) => {
       res.writeHead(426, { "Content-Type": "text/plain" });
@@ -131,6 +143,11 @@ export class AgentWsServer {
         client.socket.write(frame);
       }
     }
+  }
+
+  private requirePeers(): PeerHub {
+    if (!this.peers) throw new PeerUserError("Pengu friends are not set up on this agent.");
+    return this.peers;
   }
 
   private sendTo(client: WsClient, event: ServerEvent): void {
@@ -256,7 +273,9 @@ export class AgentWsServer {
     try {
       const localChat = this.settings?.current.modelProvider === "ollama" &&
         (msg.type === "user.message" || msg.type === "approval.decision");
-      if (active && !localChat && !(msg.type === "approval.decision" && msg.decision === "deny")) this.settings?.requireCloud();
+      if (active && !localChat && !(msg.type === "approval.decision" && msg.decision === "deny")) {
+        this.settings?.requireCloud();
+      }
       switch (msg.type) {
         case "settings.request":
           if (this.settings) this.sendTo(client, this.settings.snapshot());
@@ -266,6 +285,8 @@ export class AgentWsServer {
           if (this.activeRequests) throw new Error("An operation is in progress. Try changing settings when it finishes.");
           this.settings.update(msg.patch);
           this.broadcast(this.settings.snapshot());
+          // Privacy Mode switches Pengu friends on or off.
+          if (this.peers) await this.peers.refreshFriends(true);
           break;
         case "user.message":
           await this.runtime.handleUserMessage({
@@ -304,20 +325,45 @@ export class AgentWsServer {
         case "google.auth.disconnect": {
           if (msg.service !== "gmail" && msg.service !== "calendar") throw new Error("Unknown Google service.");
           if (!this.googleAuth) throw new Error("Google authorization is unavailable.");
-          if (msg.type !== "google.auth.status.request") {
-            if (this.activeRequests || (msg.type === "google.auth.start" && this.settings?.current.privacy)) {
-              const previous = await this.googleAuth({ type: "google.auth.status.request", service: msg.service });
-              this.sendTo(client, { ...previous, message: this.activeRequests
-                ? "Wait for the current operation to finish." : "Turn off Privacy Mode to sign in with Google." });
-              break;
-            }
+          if (msg.type !== "google.auth.status.request" &&
+              (this.activeRequests || (msg.type === "google.auth.start" && this.settings?.current.privacy))) {
+            const previous = await this.googleAuth({ type: "google.auth.status.request", service: msg.service });
+            this.sendTo(client, { ...previous, message: this.activeRequests
+              ? "Wait for the current operation to finish." : "Turn off Privacy Mode to sign in with Google." });
+            break;
           }
           const status = await this.googleAuth(msg).catch((): GoogleAuthStatusServerEvent => ({
-            type: "google.auth.status", service: msg.service, status: "failed",
+            type: "google.auth.status",
+            service: msg.service,
+            status: "failed",
             message: "Could not update Google authorization. Try again in Settings.",
           }));
           if (msg.type === "google.auth.status.request") this.sendTo(client, status);
           else this.broadcast(status);
+          break;
+        }
+
+        case "gmail.auth.status.request": {
+          const connected = await this.isGmailConnected();
+          this.sendTo(client, {
+            type: "gmail.auth.status",
+            status: connected ? "connected" : "not_connected",
+            message: connected
+              ? "Gmail is connected."
+              : "Connect a Gmail account to search and read mail.",
+          });
+          break;
+        }
+
+        case "gmail.auth.start": {
+          const started = this.startGmailAuth?.() ?? false;
+          this.sendTo(client, {
+            type: "gmail.auth.status",
+            status: started ? "starting" : "failed",
+            message: started
+              ? "Google sign-in opened. Finish authorization in your browser."
+              : "Could not start Google sign-in. Check the agent logs and try again.",
+          });
           break;
         }
 
@@ -375,6 +421,47 @@ export class AgentWsServer {
           break;
         }
 
+        // ---- Pengu Meets Pengu. Friend text never reaches the model. ----
+        case "peer.list.request":
+          if (!this.peers) {
+            this.sendTo(client, { type: "peer.list", enabled: false, reason: "Pengu friends are not set up on this agent.", friends: [] });
+            break;
+          }
+          await this.peers.refreshFriends(false);
+          for (const ev of this.peers.snapshot()) this.sendTo(client, ev);
+          break;
+
+        case "peer.invite.create":
+          // The invite holds the pairing secret: send it to this client only.
+          this.sendTo(client, await this.requirePeers().createInvite(String(msg.relayUrl ?? ""), String(msg.label ?? "")));
+          break;
+
+        case "peer.invite.accept":
+          this.sendTo(client, await this.requirePeers().acceptInvite(String(msg.invite ?? ""), String(msg.label ?? "")));
+          break;
+
+        case "peer.reply":
+          await this.requirePeers().reply({
+            peerId: String(msg.peerId ?? ""),
+            requestId: String(msg.requestId ?? ""),
+            kind: msg.kind,
+            choice: msg.choice === undefined ? undefined : Number(msg.choice),
+            decline: msg.decline === true,
+          });
+          break;
+
+        case "peer.send":
+          await this.requirePeers().send({ peerId: String(msg.peerId ?? ""), kind: msg.kind, payload: msg.payload });
+          break;
+
+        case "peer.dismiss":
+          await this.requirePeers().dismiss(String(msg.requestId ?? ""));
+          break;
+
+        case "peer.remove":
+          await this.requirePeers().remove(String(msg.peerId ?? ""));
+          break;
+
         default:
           this.sendTo(client, {
             type: "error",
@@ -386,7 +473,8 @@ export class AgentWsServer {
       this.sendTo(client, {
         type: "error",
         requestId: msg?.type === "tts.request" ? msg.requestId : undefined,
-        code: msg?.type === "settings.update" ? "SETTINGS_ERROR" : "INTERNAL_ERROR",
+        code: msg?.type === "settings.update" ? "SETTINGS_ERROR"
+          : err instanceof PeerUserError || String(msg?.type).startsWith("peer.") ? "PEER_ERROR" : "INTERNAL_ERROR",
         message: err instanceof Error ? err.message : String(err),
       });
     } finally {

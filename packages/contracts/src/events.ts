@@ -5,6 +5,7 @@
 
 import type { ApprovalDecision, ApprovalPreview } from "./approval.js";
 import type { TaskState } from "./store-api.js";
+import type { PeerClientMessage, PeerServerEvent } from "./peer.js";
 
 export type MessageSource = "text" | "voice";
 
@@ -104,6 +105,14 @@ export interface TtsRequestClientEvent {
   language: string;
 }
 
+export interface GmailAuthStatusRequestClientEvent {
+  type: "gmail.auth.status.request";
+}
+
+export interface GmailAuthStartClientEvent {
+  type: "gmail.auth.start";
+}
+
 export type GoogleService = "gmail" | "calendar";
 
 export interface GoogleAuthClientEvent {
@@ -130,7 +139,10 @@ export type ClientMessage =
   | TaskCancelClientEvent
   | VoiceAudioClientEvent
   | TtsRequestClientEvent
-  | GoogleAuthClientEvent;
+  | GmailAuthStatusRequestClientEvent
+  | GmailAuthStartClientEvent
+  | GoogleAuthClientEvent
+  | PeerClientMessage;
 
 // ---------------------------------------------------------------------------
 // Server -> Client Events
@@ -205,6 +217,12 @@ export interface TtsUnsupportedServerEvent {
   reason: string;
 }
 
+export interface GmailAuthStatusServerEvent {
+  type: "gmail.auth.status";
+  status: "connected" | "not_connected" | "starting" | "failed";
+  message: string;
+}
+
 export interface GoogleAuthStatusServerEvent {
   type: "google.auth.status";
   service: GoogleService;
@@ -231,5 +249,7 @@ export type ServerEvent =
   | VoiceTranscriptServerEvent
   | TtsAudioServerEvent
   | TtsUnsupportedServerEvent
+  | GmailAuthStatusServerEvent
   | GoogleAuthStatusServerEvent
-  | ErrorServerEvent;
+  | ErrorServerEvent
+  | PeerServerEvent;

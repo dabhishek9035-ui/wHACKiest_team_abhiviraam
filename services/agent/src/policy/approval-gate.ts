@@ -347,9 +347,6 @@ export class PolicyApprovalGate {
       return { approved: false, invalidated: true, reason, pending: state };
     }
 
-    if (state.status !== "pending" || this.now() >= Date.parse(state.expiresAt)) {
-      return { approved: false, invalidated: true, reason: "Approval is no longer active.", pending: state };
-    }
     const liveArgsHash = computeArgsHash(fresh.resolvedArgs);
     if (liveArgsHash !== state.argsHash) {
       const reason =
@@ -511,6 +508,35 @@ export class PolicyApprovalGate {
         preview,
         allowInFullAccess: raw.allowInFullAccess === true,
         resolvedArgs: { commandId, args: resolvedArgsVal, cwd },
+      };
+    }
+
+    if (tool === "peer_send") {
+      // peer_preview returns exactly {title, args, impact, reversible}. Show those
+      // four keys only: recipient/to/command would make ApprovalModal treat the
+      // card as an email or a shell command and disable Approve (trap 2).
+      const title = typeof raw.title === "string" ? raw.title : "";
+      const impact = typeof raw.impact === "string" ? raw.impact : "";
+      const shown = raw.args && typeof raw.args === "object" && !Array.isArray(raw.args)
+        ? (raw.args as Record<string, unknown>)
+        : undefined;
+      if (!title || !impact || !shown) {
+        return {
+          ok: false,
+          reason: "Incomplete peer preview: the exact message content is required before requesting approval.",
+        };
+      }
+      // The token covers exactly what mcp/peer will send and re-hash.
+      const resolvedArgs: Record<string, unknown> = {
+        peerId: args.peerId,
+        kind: args.kind,
+        payload: args.payload,
+      };
+      if (typeof args.replyTo === "string" && args.replyTo) resolvedArgs.replyTo = args.replyTo;
+      return {
+        ok: true,
+        preview: { title, args: { ...shown }, impact, reversible: false },
+        resolvedArgs,
       };
     }
 

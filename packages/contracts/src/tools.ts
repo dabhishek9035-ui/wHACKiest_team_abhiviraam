@@ -5,7 +5,7 @@
 
 export type RiskClass = "READ" | "ROUTINE" | "CONSEQUENTIAL";
 
-export type McpServerId = "gmail" | "local";
+export type McpServerId = "gmail" | "local" | "peer";
 
 export const CANONICAL_TOOLS = {
   GMAIL_SEARCH_THREADS: "gmail_search_threads",
@@ -19,6 +19,15 @@ export const CANONICAL_TOOLS = {
   APP_LAUNCH: "app_launch",
   SHELL_DESCRIBE_COMMAND: "shell_describe_command",
   SHELL_RUN_RESTRICTED: "shell_run_restricted",
+  PEER_LIST: "peer_list",
+  PEER_SEND: "peer_send",
+  PEER_PREVIEW: "peer_preview",
+  PEER_POLL: "peer_poll",
+  PEER_INBOX: "peer_inbox",
+  PEER_PAIR_CREATE: "peer_pair_create",
+  PEER_PAIR_ACCEPT: "peer_pair_accept",
+  PEER_REMOVE: "peer_remove",
+  PEER_DISMISS: "peer_dismiss",
 } as const;
 
 export type CanonicalToolName =
@@ -42,6 +51,11 @@ export interface ToolManifestEntry {
   /** READ tool invoked by M1 to build an exact, reviewable approval preview. */
   previewTool?: string;
   requiresApprovalToken: boolean;
+  /**
+   * false = agent-only tool. It is never offered to the model, and the runtime
+   * refuses it if the model names it anyway. Defaults to true.
+   */
+  modelVisible?: boolean;
   inputSchema?: JsonSchemaObject;
 }
 

@@ -4,9 +4,9 @@
  */
 
 import path from "node:path";
-import { GoogleAuthorization } from "./google-authorization.js";
-import { existsSync, mkdirSync, realpathSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type {
   ApprovalRecord,
   CheckpointState,
@@ -27,10 +27,12 @@ import { McpToolRegistry } from "./mcp/registry.js";
 import { PolicyApprovalGate } from "./policy/approval-gate.js";
 import type { ScopeConfig } from "./policy/scope.js";
 import { AgentRuntimeLoop } from "./runtime/loop.js";
+import { PeerHub } from "./peer/hub.js";
+import { GoogleAuthorization } from "./google-authorization.js";
 import { resolveWsAuthToken } from "./server/auth.js";
 import { AgentWsServer } from "./server/ws.js";
 import { createVoiceService } from "./voice/routes.js";
-import { defaultDatabasePath, openAgentStore } from "./store.js";
+import { openAgentStore } from "./store.js";
 import { AgentSettings } from "./settings.js";
 
 /**
@@ -171,35 +173,24 @@ export async function startAgent(options: StartAgentOptions = {}) {
   const approvalSecret = process.env.PENGU_APPROVAL_SECRET ?? "";
   const wsAuthToken = resolveWsAuthToken(process.env.PENGU_WS_TOKEN);
 
-  if (!approvalSecret || approvalSecret.length < 16) {
+  // 32, not 16: mcp/gmail and mcp/peer refuse shorter secrets, so a 16-char
+  // secret would start fine and then deny every send.
+  if (!approvalSecret || approvalSecret.length < 32) {
     throw new Error(
-      "PENGU_APPROVAL_SECRET must be set (>=16 chars) in environment before starting @pengu/agent."
+      "PENGU_APPROVAL_SECRET must be set (>=32 chars) in environment before starting @pengu/agent."
     );
   }
 
-  const name = process.env.PENGU_CAPSULE || "";
-  if (name && (!/^[a-z][a-z0-9-]{0,39}$/.test(name) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(name))) {
-    throw new Error("Choose a capsule name of 1–40 lowercase ASCII letters, digits or hyphens, starting with a letter.");
-  }
-  let capsule: { name: string; directory: string } | undefined;
-  if (name) {
-    const base = path.join(path.dirname(defaultDatabasePath()), "capsules");
-    mkdirSync(base, { recursive: true });
-    const directory = path.join(realpathSync.native(base), name);
-    mkdirSync(directory, { recursive: true });
-    if (realpathSync.native(directory) !== directory) throw new Error("Capsule directory is redirected.");
-    capsule = { name, directory };
-  }
   const registry = new McpToolRegistry();
   let closeOwnedStore = () => {};
   async function openOwnedStore() {
-    const owned = await openAgentStore(capsule && path.join(capsule.directory, "pengu.db"));
+    const owned = await openAgentStore();
     closeOwnedStore = owned.close;
     return owned;
   }
   const store = options.store ?? await openOwnedStore();
   try {
-    return await startServices(options, store, registry, sarvamApiKey, approvalSecret, wsAuthToken, closeOwnedStore, capsule);
+    return await startServices(options, store, registry, sarvamApiKey, approvalSecret, wsAuthToken, closeOwnedStore);
   } catch (error) {
     try {
       await registry.closeAll();
@@ -212,13 +203,27 @@ export async function startAgent(options: StartAgentOptions = {}) {
 
 async function startServices(
   options: StartAgentOptions, store: StoreApi, registry: McpToolRegistry,
-  sarvamApiKey: string, approvalSecret: string, wsAuthToken: string, closeOwnedStore: () => void, capsule?: { name: string; directory: string },
+  sarvamApiKey: string, approvalSecret: string, wsAuthToken: string, closeOwnedStore: () => void,
 ) {
 
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
   const projectRoot = path.resolve(currentDir, "../../../");
   const googleDist = path.join(projectRoot, "mcp", "gmail", "dist");
-  const credentialDir = capsule && path.join(capsule.directory, "google");
+  const gmailAuthEntry = path.join(projectRoot, "mcp", "gmail", "dist", "auth.js");
+  let isGmailConnected: () => Promise<boolean> = async () => false;
+  if (existsSync(gmailAuthEntry)) {
+    try {
+      const gmailAuth = await import(pathToFileURL(gmailAuthEntry).href) as {
+        isGmailConnected: () => Promise<boolean>;
+      };
+      isGmailConnected = gmailAuth.isGmailConnected;
+    } catch (err) {
+      console.warn(
+        "[pengu-agent] Gmail credential status is unavailable:",
+        err instanceof Error ? err.message : String(err)
+      );
+    }
+  }
   // The config lives under src/mcp in development; tsc does not copy JSON files
   // into dist, so compiled startup needs the source-tree fallback.
   const configCandidates = [
@@ -229,9 +234,8 @@ async function startServices(
     configCandidates.find((candidate) => existsSync(candidate)) ??
     path.join(currentDir, "mcp", "servers.config.json");
   try {
-    await registry.loadFromConfigFile(serversConfigPath, capsule && path.join(capsule.directory, "files"), credentialDir);
+    await registry.loadFromConfigFile(serversConfigPath);
   } catch (err) {
-    if (capsule) throw err;
     console.warn(
       "[pengu-agent] Could not load MCP servers from servers.config.json (expected until M3/M4 servers are built):",
       err instanceof Error ? err.message : String(err)
@@ -251,15 +255,17 @@ async function startServices(
     grantedScopes: [
       "gmail:read",
       "calendar:read",
-      "calendar:create",
       "gmail:compose",
       "gmail:send",
       "fs:approved_roots",
       "browser:http_https",
       "app:allowlist",
       "shell:allowlist",
+      "peer:read",
+      "peer:send",
+      "peer:pair",
     ],
-    approvedRoots: capsule ? [path.join(capsule.directory, "files")] : (process.env.PENGU_APPROVED_ROOTS ?? "")
+    approvedRoots: (process.env.PENGU_APPROVED_ROOTS ?? "")
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean),
@@ -269,10 +275,11 @@ async function startServices(
   };
 
   let wsServer: AgentWsServer;
-  const googleAuthorization = new GoogleAuthorization(googleDist, credentialDir, registry,
+  const googleAuthorization = new GoogleAuthorization(googleDist, undefined, registry,
     event => wsServer?.broadcast(event));
+  let gmailAuthProcess: ChildProcess | null = null;
 
-  const settings = new AgentSettings(capsule && path.join(capsule.directory, "settings.json"), undefined, capsule?.name);
+  const settings = new AgentSettings();
   const gate = new PolicyApprovalGate({
     permissionMode: () => settings.current.permissionMode,
     approvalSecret,
@@ -294,11 +301,11 @@ async function startServices(
     },
   });
 
+  let glm: ReturnType<typeof createGlmClient> | undefined;
   const offlineTools = new Set(["fs_read_file", "fs_list_dir", "fs_create_folder"]);
   const toolAvailable = (name: string) => !settings.current.privacy ||
-    (settings.current.modelProvider === "ollama" && registry.getTool(name)?.server === "local" && offlineTools.has(name));
-
-  let glm: ReturnType<typeof createGlmClient> | undefined;
+    (settings.current.modelProvider === "ollama" && registry.getTool(name)?.server === "local" &&
+      offlineTools.has(name));
   const runtime = new AgentRuntimeLoop({
     glm: { complete(messages, tools) {
       const current = settings.current;
@@ -306,8 +313,10 @@ async function startServices(
       const timeContext = " Current date and time: " + now.toISOString() + ". System time zone: " +
         Intl.DateTimeFormat().resolvedOptions().timeZone + ".";
       const localized = messages.map(m => m.role === "system"
-        ? { ...m, content: m.content + "\nRespond in the interaction language " + settings.current.language + ". Current permission mode: " + settings.current.permissionMode +
-            ". For clear user requests, propose the tool directly. The local gate shows any required approval dialog. Ask for missing information when necessary." + timeContext } : m);
+        ? { ...m, content: m.content + "\nRespond in the interaction language " + current.language +
+            ". Current permission mode: " + current.permissionMode +
+            ". For clear user requests, propose the tool directly. The local gate shows any required approval dialog. Ask for missing information when necessary." + timeContext }
+        : m);
       if (current.modelProvider === "ollama") {
         return completeWithOllama(current.ollamaModel, localized, tools);
       }
@@ -315,33 +324,88 @@ async function startServices(
       glm ??= createGlmClient({ apiKey: sarvamApiKey });
       return glm.complete(localized, tools);
     } },
-    toolAvailable,
     browserProfile: () => settings.current.browserProfile,
-    capsuleFolder: capsule && path.join(capsule.directory, "files"),
     registry,
     gate,
     store,
+    toolAvailable,
     emit: (event) => wsServer?.broadcast(event),
+  });
+
+  // Pengu Meets Pengu: polls mcp/peer directly every 2 s. Never calls the model.
+  const peers = new PeerHub({
+    registry,
+    runtime,
+    emit: (event) => wsServer?.broadcast(event),
+    privacy: () => settings.current.privacy,
   });
 
   wsServer = new AgentWsServer({
     host: "127.0.0.1",
     port: options.port ?? Number(process.env.PENGU_WS_PORT ?? 7777),
-    authToken: capsule ? wsAuthToken + ":" + capsule.name : wsAuthToken,
+    authToken: wsAuthToken,
     runtime,
     store,
     voice: options.voice ?? createVoiceService(),
     settings,
     googleAuth: event => googleAuthorization.handle(event),
+    peers,
+    isGmailConnected,
+    startGmailAuth: () => {
+      if (gmailAuthProcess && gmailAuthProcess.exitCode === null) return false;
+      const authEntry = path.join(projectRoot, "mcp", "gmail", "dist", "auth-cli.js");
+      if (!existsSync(authEntry)) return false;
+      const child = spawn(process.execPath, [authEntry], {
+        cwd: projectRoot,
+        env: { ...process.env },
+        stdio: ["ignore", "ignore", "pipe"],
+        windowsHide: true,
+      });
+      let authError = "";
+      child.stderr?.on("data", (chunk) => {
+        authError = `${authError}${String(chunk)}`.slice(-4000);
+      });
+      gmailAuthProcess = child;
+      child.once("error", () => {
+        if (gmailAuthProcess === child) gmailAuthProcess = null;
+        wsServer?.broadcast({
+          type: "gmail.auth.status",
+          status: "failed",
+          message: "Could not start Google sign-in. Check the agent setup and try again.",
+        });
+      });
+      child.once("close", async (code) => {
+        if (gmailAuthProcess === child) gmailAuthProcess = null;
+        const connected = code === 0 && await isGmailConnected();
+        wsServer?.broadcast({
+          type: "gmail.auth.status",
+          status: connected ? "connected" : "failed",
+          message: connected
+            ? "Gmail is connected."
+            : authError.includes("access_denied")
+              ? "Google denied sign-in. If this OAuth app is in Testing, add this Google account under Google Cloud Console → Google Auth Platform → Audience → Test users. A Workspace administrator can also block access."
+              : "Google sign-in did not complete. Select Connect Gmail to try again.",
+        });
+      });
+      return true;
+    },
   });
 
   const bound = await wsServer.start();
+  await peers.start().catch((err) => {
+    console.warn("[pengu-agent] Pengu friends unavailable:", err instanceof Error ? err.message : String(err));
+  });
   console.log(
     `[pengu-agent] Listening on ws://${bound.host}:${bound.port} (auth token active, never logged)`
   );
 
   const shutdown = async () => {
+    peers.stop();
     googleAuthorization.close();
+    if (gmailAuthProcess && !gmailAuthProcess.killed) {
+      gmailAuthProcess.kill();
+      gmailAuthProcess = null;
+    }
     try {
       await wsServer.stop();
       await registry.closeAll();
@@ -353,7 +417,7 @@ async function startServices(
   process.once("SIGINT", () => void shutdown().finally(() => process.exit(0)));
   process.once("SIGTERM", () => void shutdown().finally(() => process.exit(0)));
 
-  return { bound, wsServer, runtime, registry, gate, store, shutdown };
+  return { bound, wsServer, runtime, registry, gate, store, peers, shutdown };
 }
 
 if (
