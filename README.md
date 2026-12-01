@@ -24,7 +24,13 @@ $env:PENGU_CAPSULE = "college"
 
 Each name, such as `college` or `work`, gets a separate task database, history, approvals and settings. Put documents in `%LOCALAPPDATA%\Pengu\capsules\<name>\files`. Ask Pengu to read a text file, list files or create a folder. Workspace → Settings shows the active name. Cloud-assisted chat and speech follow the capsule’s privacy setting.
 
-This first version exposes the three local file tools in named capsules. Switch by closing the desktop and agent, changing the name in both terminals, and restarting. To return to the original workspace, run `Remove-Item Env:PENGU_CAPSULE` in both terminals and restart.
+Named capsules expose the three local file tools and can connect Gmail and Calendar separately in Workspace → Settings. Each capsule stores its own Google credentials. Choose the intended account in the Google consent window. Switch by closing the desktop and agent, changing the name in both terminals, and restarting. To return to the original workspace, run `Remove-Item Env:PENGU_CAPSULE` in both terminals and restart.
+
+## Local chat with Ollama
+
+Start Ollama on this computer and download a chat model, for example `ollama pull qwen3:4b`. In Workspace → Settings, select **Ollama · Local**, enter the installed model name, and select **Save model**. Settings apply to the current workspace or capsule. Ollama uses the loopback server at `127.0.0.1:11434`. For an Ollama installation configured exclusively for local inference, set `OLLAMA_NO_CLOUD=1` and restart Ollama.
+
+Models that support tool calling can use Pengu’s normal tools and approvals with Privacy Mode off. Privacy Mode allows typed Ollama chat and scoped file tools. Browser, Google services, app launch, shell commands, and cloud speech are unavailable in that mode. Selecting Ollama leaves ElevenLabs speech available when Privacy Mode is off.
 
 ## Requirements
 
@@ -88,13 +94,9 @@ The current OAuth request uses Gmail read-only and compose scopes. If Google dis
 
 ## Connect Google Calendar (read-only)
 
-Enable the Google Calendar API in the Cloud project that owns your Google OAuth desktop client. From the repository root, load your environment with `Import-PenguEnv` and run:
+Enable the Google Calendar API in the Cloud project that owns your Google OAuth desktop client. Load the agent environment, start Pengu, then open Workspace → Settings → Connect Calendar. Choose the Google account and finish consent in your browser. Ask “What are my next five calendar events?”
 
-```powershell
-pnpm.cmd --filter @pengu/gmail-mcp calendar:auth
-```
-
-Choose the account whose primary calendar Pengu should read. Calendar uses a separate Windows DPAPI-protected credential. Build and restart the agent after installing this update, then ask “What are my next five calendar events?” or “Search my upcoming calendar for design reviews.”
+Gmail and Calendar each have a Connect or Disconnect control in Workspace → Settings. Disconnect removes that workspace’s saved credential. To revoke Google’s grant, use the connections page in your Google Account. Calendar uses a separate Windows DPAPI-protected credential.
 
 ## Build and run the full app
 

@@ -104,15 +104,16 @@ export interface TtsRequestClientEvent {
   language: string;
 }
 
-export interface GmailAuthStatusRequestClientEvent {
-  type: "gmail.auth.status.request";
-}
+export type GoogleService = "gmail" | "calendar";
 
-export interface GmailAuthStartClientEvent {
-  type: "gmail.auth.start";
+export interface GoogleAuthClientEvent {
+  type: "google.auth.status.request" | "google.auth.start" | "google.auth.disconnect";
+  service: GoogleService;
 }
 
 export interface DesktopSettings {
+  modelProvider: "sarvam" | "ollama";
+  ollamaModel: string;
   permissionMode: "manual" | "smart" | "full";
   language: string;
   privacy: boolean;
@@ -129,8 +130,7 @@ export type ClientMessage =
   | TaskCancelClientEvent
   | VoiceAudioClientEvent
   | TtsRequestClientEvent
-  | GmailAuthStatusRequestClientEvent
-  | GmailAuthStartClientEvent;
+  | GoogleAuthClientEvent;
 
 // ---------------------------------------------------------------------------
 // Server -> Client Events
@@ -205,9 +205,10 @@ export interface TtsUnsupportedServerEvent {
   reason: string;
 }
 
-export interface GmailAuthStatusServerEvent {
-  type: "gmail.auth.status";
-  status: "connected" | "not_connected" | "starting" | "failed";
+export interface GoogleAuthStatusServerEvent {
+  type: "google.auth.status";
+  service: GoogleService;
+  status: "connected" | "not_connected" | "starting" | "failed" | "unavailable";
   message: string;
 }
 
@@ -230,5 +231,5 @@ export type ServerEvent =
   | VoiceTranscriptServerEvent
   | TtsAudioServerEvent
   | TtsUnsupportedServerEvent
-  | GmailAuthStatusServerEvent
+  | GoogleAuthStatusServerEvent
   | ErrorServerEvent;

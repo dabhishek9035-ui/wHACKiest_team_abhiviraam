@@ -11,7 +11,7 @@ test("named capsules isolate files, task memory and desktop connections across r
   const token = "capsule-integration-test-token";
   const env = { LOCALAPPDATA: base, XDG_DATA_HOME: base, PENGU_CAPSULE: "college",
     PENGU_DB_PATH: path.join(base, "shared.db"), PENGU_WS_TOKEN: token,
-    PENGU_APPROVAL_SECRET: "capsule-integration-secret" };
+    PENGU_APPROVAL_SECRET: "capsule-integration-secret", GOOGLE_CLIENT_ID: "fixture", GOOGLE_CLIENT_SECRET: "fixture" };
   for (const [key, value] of Object.entries(env)) {
     const previous = process.env[key];
     process.env[key] = value;
@@ -29,7 +29,10 @@ test("named capsules isolate files, task memory and desktop connections across r
   process.env.PENGU_CAPSULE = "work";
   const work = await startAgent({ port: 0 });
   try {
-    assert.deepEqual(work.registry.listRegisteredTools().map(tool => tool.name).sort(), ["fs_create_folder", "fs_list_dir", "fs_read_file"]);
+    assert.deepEqual(work.registry.listRegisteredTools().filter(tool => tool.server === "local").map(tool => tool.name).sort(),
+      ["fs_create_folder", "fs_list_dir", "fs_read_file"]);
+    assert.ok(work.registry.getTool("calendar_list_events"));
+    assert.ok(work.registry.getTool("gmail_search_threads"));
     assert.equal((await work.registry.invokeTool("fs_read_file", { path: file })).ok, false);
     assert.equal(await work.store.getTask("college-task"), null);
     assert.deepEqual(await work.store.listRecentTasks(10), []);
@@ -39,7 +42,18 @@ test("named capsules isolate files, task memory and desktop connections across r
     const ws = new WebSocket(url + ":work");
     await once(ws, "open", { signal: AbortSignal.timeout(4000) });
     try {
-      const response = once(ws, "message");
+      for (const service of ["gmail", "calendar"]) {
+        for (const type of ["google.auth.status.request", "google.auth.disconnect"]) {
+          const reply = once(ws, "message", { signal: AbortSignal.timeout(4000) });
+          ws.send(JSON.stringify({ type, service }));
+          const [event] = await reply;
+          const status = JSON.parse(event.data);
+          assert.equal(status.type, "google.auth.status");
+          assert.equal(status.service, service);
+          assert.equal(status.status, "not_connected");
+        }
+      }
+      const response = once(ws, "message", { signal: AbortSignal.timeout(4000) });
       ws.send(JSON.stringify({ type: "task.resume", taskId: "college-task" }));
       const [event] = await response;
       assert.equal(JSON.parse(event.data).code, "RESUME_BLOCKED");

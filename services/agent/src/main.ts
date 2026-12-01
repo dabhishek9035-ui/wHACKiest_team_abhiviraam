@@ -4,9 +4,9 @@
  */
 
 import path from "node:path";
-import { spawn, type ChildProcess } from "node:child_process";
+import { GoogleAuthorization } from "./google-authorization.js";
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import type {
   ApprovalRecord,
   CheckpointState,
@@ -21,6 +21,7 @@ import type {
   TaskSummaryItem,
   VoiceService,
 } from "@pengu/contracts";
+import { completeWithOllama } from "./llm/ollama.js";
 import { createGlmClient } from "./llm/glm-client.js";
 import { McpToolRegistry } from "./mcp/registry.js";
 import { PolicyApprovalGate } from "./policy/approval-gate.js";
@@ -216,21 +217,8 @@ async function startServices(
 
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
   const projectRoot = path.resolve(currentDir, "../../../");
-  const gmailAuthEntry = path.join(projectRoot, "mcp", "gmail", "dist", "auth.js");
-  let isGmailConnected: () => Promise<boolean> = async () => false;
-  if (!capsule && existsSync(gmailAuthEntry)) {
-    try {
-      const gmailAuth = await import(pathToFileURL(gmailAuthEntry).href) as {
-        isGmailConnected: () => Promise<boolean>;
-      };
-      isGmailConnected = gmailAuth.isGmailConnected;
-    } catch (err) {
-      console.warn(
-        "[pengu-agent] Gmail credential status is unavailable:",
-        err instanceof Error ? err.message : String(err)
-      );
-    }
-  }
+  const googleDist = path.join(projectRoot, "mcp", "gmail", "dist");
+  const credentialDir = capsule && path.join(capsule.directory, "google");
   // The config lives under src/mcp in development; tsc does not copy JSON files
   // into dist, so compiled startup needs the source-tree fallback.
   const configCandidates = [
@@ -241,7 +229,7 @@ async function startServices(
     configCandidates.find((candidate) => existsSync(candidate)) ??
     path.join(currentDir, "mcp", "servers.config.json");
   try {
-    await registry.loadFromConfigFile(serversConfigPath, capsule && path.join(capsule.directory, "files"));
+    await registry.loadFromConfigFile(serversConfigPath, capsule && path.join(capsule.directory, "files"), credentialDir);
   } catch (err) {
     if (capsule) throw err;
     console.warn(
@@ -280,7 +268,8 @@ async function startServices(
   };
 
   let wsServer: AgentWsServer;
-  let gmailAuthProcess: ChildProcess | null = null;
+  const googleAuthorization = new GoogleAuthorization(googleDist, credentialDir, registry,
+    event => wsServer?.broadcast(event));
 
   const settings = new AgentSettings(capsule && path.join(capsule.directory, "settings.json"), undefined, capsule?.name);
   const gate = new PolicyApprovalGate({
@@ -304,15 +293,25 @@ async function startServices(
     },
   });
 
+  const offlineTools = new Set(["fs_read_file", "fs_list_dir", "fs_create_folder"]);
+  const toolAvailable = (name: string) => !settings.current.privacy ||
+    (settings.current.modelProvider === "ollama" && registry.getTool(name)?.server === "local" && offlineTools.has(name));
+
   let glm: ReturnType<typeof createGlmClient> | undefined;
   const runtime = new AgentRuntimeLoop({
     glm: { complete(messages, tools) {
+      const current = settings.current;
+      const localized = messages.map(m => m.role === "system"
+        ? { ...m, content: m.content + "\nRespond in the interaction language " + settings.current.language + ". Current permission mode: " + settings.current.permissionMode +
+            ". For clear user requests, propose the tool directly. The local gate shows any required approval dialog. Ask for missing information when necessary." } : m);
+      if (current.modelProvider === "ollama") {
+        return completeWithOllama(current.ollamaModel, localized, tools);
+      }
       settings.requireCloud();
       glm ??= createGlmClient({ apiKey: sarvamApiKey });
-      return glm.complete(messages.map(m => m.role === "system"
-        ? { ...m, content: m.content + "\nRespond in the interaction language " + settings.current.language + ". Current permission mode: " + settings.current.permissionMode +
-            ". For clear user requests, propose the tool directly. The local gate shows any required approval dialog. Ask for missing information when necessary." } : m), tools);
+      return glm.complete(localized, tools);
     } },
+    toolAvailable,
     browserProfile: () => settings.current.browserProfile,
     capsuleFolder: capsule && path.join(capsule.directory, "files"),
     registry,
@@ -329,46 +328,7 @@ async function startServices(
     store,
     voice: options.voice ?? createVoiceService(),
     settings,
-    isGmailConnected,
-    startGmailAuth: () => {
-      if (capsule) return false;
-      if (gmailAuthProcess && gmailAuthProcess.exitCode === null) return false;
-      const authEntry = path.join(projectRoot, "mcp", "gmail", "dist", "auth-cli.js");
-      if (!existsSync(authEntry)) return false;
-      const child = spawn(process.execPath, [authEntry], {
-        cwd: projectRoot,
-        env: { ...process.env },
-        stdio: ["ignore", "ignore", "pipe"],
-        windowsHide: true,
-      });
-      let authError = "";
-      child.stderr?.on("data", (chunk) => {
-        authError = `${authError}${String(chunk)}`.slice(-4000);
-      });
-      gmailAuthProcess = child;
-      child.once("error", () => {
-        if (gmailAuthProcess === child) gmailAuthProcess = null;
-        wsServer?.broadcast({
-          type: "gmail.auth.status",
-          status: "failed",
-          message: "Could not start Google sign-in. Check the agent setup and try again.",
-        });
-      });
-      child.once("close", async (code) => {
-        if (gmailAuthProcess === child) gmailAuthProcess = null;
-        const connected = code === 0 && await isGmailConnected();
-        wsServer?.broadcast({
-          type: "gmail.auth.status",
-          status: connected ? "connected" : "failed",
-          message: connected
-            ? "Gmail is connected."
-            : authError.includes("access_denied")
-              ? "Google denied sign-in. If this OAuth app is in Testing, add this Google account under Google Cloud Console → Google Auth Platform → Audience → Test users. A Workspace administrator can also block access."
-              : "Google sign-in did not complete. Select Connect Gmail to try again.",
-        });
-      });
-      return true;
-    },
+    googleAuth: event => googleAuthorization.handle(event),
   });
 
   const bound = await wsServer.start();
@@ -377,10 +337,7 @@ async function startServices(
   );
 
   const shutdown = async () => {
-    if (gmailAuthProcess && !gmailAuthProcess.killed) {
-      gmailAuthProcess.kill();
-      gmailAuthProcess = null;
-    }
+    googleAuthorization.close();
     try {
       await wsServer.stop();
       await registry.closeAll();

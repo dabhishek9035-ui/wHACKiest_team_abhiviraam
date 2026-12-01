@@ -20,9 +20,9 @@ export function Workspace({ approval, onClose, defaultAvatarSrc, appliedAvatarSr
     if (status === "connected" && tab === "Settings") send({ type: "settings.request" });
   }, [send, status, tab]);
   const active = events.find(event => event.type === "settings.state")?.settings as
-    { language: string; privacy: boolean } | undefined;
+    { language: string; privacy: boolean; modelProvider?: string } | undefined;
   return <section className="workspace" aria-label="Workspace"><div className="panel-head"><strong>Pengu workspace</strong><button type="button" onClick={onClose}>Close</button></div>
-    {active && status === "connected" && <small>{active.language} · {active.privacy ? "Privacy Mode" : "Cloud-assisted"}</small>}
+    {active && status === "connected" && <small>{active.language} · {active.privacy ? "Privacy Mode" : active.modelProvider === "ollama" ? "Local Ollama" : "Cloud-assisted"}</small>}
     <GmailConnectButton events={events} send={send}/>
     <AvatarPicker defaultSrc={defaultAvatarSrc} appliedSrc={appliedAvatarSrc} persistence={persistence} onApplied={onAvatarApplied}/>
     <div className="tabs" role="tablist" aria-label="Workspace sections">{TABS.map((name) => <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => { setTab(name); if (name === "History") send({ type: "task.list.request", filter: "all" }); if (name === "Pending") send({ type: "task.list.request", filter: "pending" }); }}>{name}</button>)}</div>

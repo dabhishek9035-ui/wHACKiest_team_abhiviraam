@@ -139,75 +139,79 @@ export class SarvamGlmClient implements GlmClient {
         );
       }
 
-      const data = (await response.json()) as {
-        choices?: Array<{
-          finish_reason?: string;
-          message?: {
-            content?: string | null;
-            reasoning_content?: string | null; // Intentionally ignored / stripped
-            tool_calls?: Array<{
-              id: string;
-              type: "function";
-              function: { name: string; arguments: string };
-            }>;
-          };
-        }>;
-      };
-
-      const choice = data.choices?.[0];
-      const msg = choice?.message;
-      const content = typeof msg?.content === "string" ? msg.content : "";
-      const finishReason = choice?.finish_reason ?? "stop";
-
-      const nativeCalls: ProposedToolCall[] = [];
-      if (Array.isArray(msg?.tool_calls)) {
-        for (const tc of msg.tool_calls) {
-          let parsedArgs: Record<string, unknown> = {};
-          try {
-            const raw = JSON.parse(tc.function.arguments || "{}");
-            if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-              parsedArgs = raw as Record<string, unknown>;
-            }
-          } catch {
-            parsedArgs = {};
-          }
-          nativeCalls.push({
-            id: tc.id,
-            name: tc.function.name,
-            args: parsedArgs,
-          });
-        }
-      }
-
-      if (nativeCalls.length > 0) {
-        return {
-          content,
-          toolCalls: nativeCalls,
-          finishReason,
-          usedFallbackJsonParser: false,
-        };
-      }
-
-      const fallbackCalls = parseStrictJsonFallback(content);
-      if (fallbackCalls) {
-        return {
-          content: "",
-          toolCalls: fallbackCalls,
-          finishReason: "tool_calls",
-          usedFallbackJsonParser: true,
-        };
-      }
-
-      return {
-        content,
-        toolCalls: [],
-        finishReason,
-        usedFallbackJsonParser: false,
-      };
+      return parseChatCompletion(await response.json());
     } finally {
       clearTimeout(timer);
     }
   }
+}
+
+export function parseChatCompletion(payload: unknown, allowTools = true): GlmCompletionResult {
+  const data = payload as {
+    choices?: Array<{
+      finish_reason?: string;
+      message?: {
+        content?: string | null;
+        reasoning_content?: string | null; // Intentionally ignored / stripped
+        tool_calls?: Array<{
+          id: string;
+          type: "function";
+          function: { name: string; arguments: string };
+        }>;
+      };
+    }>;
+  };
+
+  const choice = data.choices?.[0];
+  const msg = choice?.message;
+  const content = typeof msg?.content === "string" ? msg.content : "";
+  const finishReason = choice?.finish_reason ?? "stop";
+
+  const nativeCalls: ProposedToolCall[] = [];
+  if (allowTools && Array.isArray(msg?.tool_calls)) {
+    for (const tc of msg.tool_calls) {
+      let parsedArgs: Record<string, unknown> = {};
+      try {
+        const raw = JSON.parse(tc.function.arguments || "{}");
+        if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+          parsedArgs = raw as Record<string, unknown>;
+        }
+      } catch {
+        parsedArgs = {};
+      }
+      nativeCalls.push({
+        id: tc.id,
+        name: tc.function.name,
+        args: parsedArgs,
+      });
+    }
+  }
+
+  if (nativeCalls.length > 0) {
+    return {
+      content,
+      toolCalls: nativeCalls,
+      finishReason,
+      usedFallbackJsonParser: false,
+    };
+  }
+
+  const fallbackCalls = allowTools ? parseStrictJsonFallback(content) : null;
+  if (fallbackCalls) {
+    return {
+      content: "",
+      toolCalls: fallbackCalls,
+      finishReason: "tool_calls",
+      usedFallbackJsonParser: true,
+    };
+  }
+
+  return {
+    content,
+    toolCalls: [],
+    finishReason,
+    usedFallbackJsonParser: false,
+  };
 }
 
 /**

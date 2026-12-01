@@ -5,7 +5,7 @@ import type { DesktopSettings, ServerEvent } from "@pengu/contracts";
 import { defaultDatabasePath } from "./store.js";
 import { LANGUAGE_CAPABILITIES, supportsVoice } from "./voice/languages.js";
 
-const defaults: DesktopSettings = { permissionMode: "smart", language: "en-IN", privacy: false, browserProfile: "Default" };
+const defaults: DesktopSettings = { modelProvider: "sarvam", ollamaModel: "qwen3:4b", permissionMode: "smart", language: "en-IN", privacy: false, browserProfile: "Default" };
 const validProfile = (value: unknown): value is string =>
   typeof value === "string" && /^(Default|Profile [1-9][0-9]*)$/.test(value);
 
@@ -13,7 +13,7 @@ export class AgentSettings {
   private value = defaults;
   constructor(private readonly filename = path.join(path.dirname(process.env.PENGU_DB_PATH || defaultDatabasePath()), "settings.json"),
     private readonly chromeDir = path.join(process.env.LOCALAPPDATA ?? "", "Google", "Chrome", "User Data"), readonly capsule?: string) {
-    if (existsSync(filename)) this.value = this.validate(JSON.parse(readFileSync(filename, "utf8")));
+    if (existsSync(filename)) this.value = this.validate({ ...defaults, ...JSON.parse(readFileSync(filename, "utf8")) });
   }
   get current(): Readonly<DesktopSettings> { return this.value; }
   profiles(): string[] {
@@ -24,6 +24,10 @@ export class AgentSettings {
   private validate(input: DesktopSettings): DesktopSettings {
     if (!input || !["manual", "smart", "full"].includes(input.permissionMode) || !supportsVoice(input.language)
       || typeof input.privacy !== "boolean" || !validProfile(input.browserProfile)) throw new Error("Invalid desktop settings.");
+    if ((input.modelProvider !== "sarvam" && input.modelProvider !== "ollama") ||
+        typeof input.ollamaModel !== "string" || !/^[a-z0-9][a-z0-9._:/-]{0,119}$/i.test(input.ollamaModel)) {
+      throw new Error("Choose a provider and enter a valid Ollama model name.");
+    }
     return input;
   }
   update(patch: Partial<DesktopSettings>) {
@@ -42,6 +46,6 @@ export class AgentSettings {
       languages: Object.fromEntries(Object.entries(LANGUAGE_CAPABILITIES).map(([code, lang]) => [code, lang.label])) };
   }
   requireCloud() {
-    if (this.value.privacy) throw new Error("Privacy Mode is active. Local AI and speech are unavailable.");
+    if (this.value.privacy) throw new Error("Privacy Mode is active. Choose Ollama for typed chat. Voice and cloud chat are blocked in Privacy Mode.");
   }
 }

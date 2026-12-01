@@ -1,3 +1,4 @@
+import type { GoogleAuthClientEvent, GoogleAuthStatusServerEvent } from "@pengu/contracts";
 /**
  * owner: M1 (Ronit Kapar)
  * purpose: Authenticated local WebSocket server (127.0.0.1:7777) implementing Section 7.1 JSON protocol and mounting M3 voice routes.
@@ -27,8 +28,7 @@ export interface AgentWsServerOptions {
   store: StoreApi;
   voice?: VoiceService;
   settings?: AgentSettings;
-  isGmailConnected?: () => boolean | Promise<boolean>;
-  startGmailAuth?: () => boolean;
+  googleAuth?: (event: GoogleAuthClientEvent) => Promise<GoogleAuthStatusServerEvent>;
 }
 
 interface WsClient {
@@ -75,8 +75,7 @@ export class AgentWsServer {
   private readonly voice?: VoiceService;
   private readonly settings?: AgentSettings;
   private activeRequests = 0;
-  private readonly isGmailConnected: () => boolean | Promise<boolean>;
-  private readonly startGmailAuth?: () => boolean;
+  private readonly googleAuth: AgentWsServerOptions["googleAuth"];
   private readonly server: Server;
   private readonly clients = new Set<WsClient>();
 
@@ -89,8 +88,7 @@ export class AgentWsServer {
     this.store = options.store;
     this.voice = options.voice;
     this.settings = options.settings;
-    this.isGmailConnected = options.isGmailConnected ?? (() => false);
-    this.startGmailAuth = options.startGmailAuth;
+    this.googleAuth = options.googleAuth;
 
     this.server = http.createServer((_req, res) => {
       res.writeHead(426, { "Content-Type": "text/plain" });
@@ -256,7 +254,9 @@ export class AgentWsServer {
     const active = ["user.message", "approval.decision", "task.resume", "voice.audio", "tts.request"].includes(msg?.type);
     if (active) this.activeRequests++;
     try {
-      if (active && !(msg.type === "approval.decision" && msg.decision === "deny")) this.settings?.requireCloud();
+      const localChat = this.settings?.current.modelProvider === "ollama" &&
+        (msg.type === "user.message" || msg.type === "approval.decision");
+      if (active && !localChat && !(msg.type === "approval.decision" && msg.decision === "deny")) this.settings?.requireCloud();
       switch (msg.type) {
         case "settings.request":
           if (this.settings) this.sendTo(client, this.settings.snapshot());
@@ -299,27 +299,25 @@ export class AgentWsServer {
           await this.runtime.handleTaskCancel(msg.taskId);
           break;
 
-        case "gmail.auth.status.request": {
-          const connected = await this.isGmailConnected();
-          this.sendTo(client, {
-            type: "gmail.auth.status",
-            status: connected ? "connected" : "not_connected",
-            message: connected
-              ? "Gmail is connected."
-              : "Connect a Gmail account to search and read mail.",
-          });
-          break;
-        }
-
-        case "gmail.auth.start": {
-          const started = this.startGmailAuth?.() ?? false;
-          this.sendTo(client, {
-            type: "gmail.auth.status",
-            status: started ? "starting" : "failed",
-            message: started
-              ? "Google sign-in opened. Finish authorization in your browser."
-              : "Could not start Google sign-in. Check the agent logs and try again.",
-          });
+        case "google.auth.status.request":
+        case "google.auth.start":
+        case "google.auth.disconnect": {
+          if (msg.service !== "gmail" && msg.service !== "calendar") throw new Error("Unknown Google service.");
+          if (!this.googleAuth) throw new Error("Google authorization is unavailable.");
+          if (msg.type !== "google.auth.status.request") {
+            if (this.activeRequests || (msg.type === "google.auth.start" && this.settings?.current.privacy)) {
+              const previous = await this.googleAuth({ type: "google.auth.status.request", service: msg.service });
+              this.sendTo(client, { ...previous, message: this.activeRequests
+                ? "Wait for the current operation to finish." : "Turn off Privacy Mode to sign in with Google." });
+              break;
+            }
+          }
+          const status = await this.googleAuth(msg).catch((): GoogleAuthStatusServerEvent => ({
+            type: "google.auth.status", service: msg.service, status: "failed",
+            message: "Could not update Google authorization. Try again in Settings.",
+          }));
+          if (msg.type === "google.auth.status.request") this.sendTo(client, status);
+          else this.broadcast(status);
           break;
         }
 

@@ -1,49 +1,33 @@
 import { useEffect } from "react";
 import type { ServerEvent } from "../state/wsClient";
 
-type GmailStatusEvent = ServerEvent & {
-  type: "gmail.auth.status";
-  status: "connected" | "not_connected" | "starting" | "failed";
-  message: string;
-};
-
-export function GmailConnectButton({
-  events,
-  send,
-}: {
+export function GoogleConnection({ service, events, send, manage = false }: {
+  service: "gmail" | "calendar";
   events: ServerEvent[];
   send: (event: { type: string; [key: string]: unknown }) => void;
+  manage?: boolean;
 }) {
-  const statusEvent = [...events]
-    .reverse()
-    .find((event): event is GmailStatusEvent => event.type === "gmail.auth.status");
-  const capsule = events.find(event => event.type === "settings.state")?.capsule;
-  const connected = statusEvent?.status === "connected";
-  const starting = statusEvent?.status === "starting";
+  const label = service === "gmail" ? "Gmail" : "Calendar";
+  const status = events.findLast(event => event.type === "google.auth.status" && event.service === service);
+  const connected = status?.status === "connected";
+  const busy = !status || status.status === "starting";
+  const unavailable = status?.status === "unavailable";
 
   useEffect(() => {
-    if (capsule) return;
-    const refresh = () => send({ type: "gmail.auth.status.request" });
-    refresh();
-    if (connected) return;
-    const timer = window.setInterval(refresh, 3000);
-    return () => window.clearInterval(timer);
-  }, [send, connected, capsule]);
-
-  if (capsule) return null;
+    send({ type: "google.auth.status.request", service });
+  }, [send, service]);
 
   return (
     <div className="gmail-connect-control">
-      <button
-        type="button"
-        disabled={connected || starting}
-        onClick={() => send({ type: "gmail.auth.start" })}
-      >
-        {connected ? "Gmail connected" : starting ? "Opening Google…" : "Connect Gmail"}
+      <button type="button" disabled={busy || unavailable || (connected && !manage)}
+        onClick={() => send({ type: connected ? "google.auth.disconnect" : "google.auth.start", service })}>
+        {connected ? manage ? "Disconnect " + label : label + " connected" : "Connect " + label}
       </button>
-      <span role="status">
-        {statusEvent?.message ?? "Sign in with Google to search and read Gmail."}
-      </span>
+      <span role="status">{String(status?.message ?? "Checking " + label + " connection…")}</span>
     </div>
   );
+}
+
+export function GmailConnectButton(props: Pick<Parameters<typeof GoogleConnection>[0], "events" | "send">) {
+  return <GoogleConnection {...props} service="gmail" />;
 }

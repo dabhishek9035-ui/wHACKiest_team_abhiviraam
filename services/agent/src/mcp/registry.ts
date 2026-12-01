@@ -96,17 +96,17 @@ export class McpToolRegistry {
     return registered;
   }
 
-  async loadFromConfigFile(configPath: string, capsuleFolder?: string): Promise<void> {
+  async loadFromConfigFile(configPath: string, capsuleFolder?: string, credentialDir?: string): Promise<void> {
     const raw = await readFile(configPath, "utf8");
     const parsed = JSON.parse(raw) as ServersConfigFile;
     const baseDir = path.dirname(configPath);
 
     for (const server of parsed.servers) {
-      if (server.enabled === false || (capsuleFolder && server.id !== "local")) continue;
+      if (server.enabled === false || (capsuleFolder && !["local", "gmail", "calendar"].includes(server.id))) continue;
       const manifestAbs = path.resolve(baseDir, server.manifestPath);
       const manifestRaw = await readFile(manifestAbs, "utf8");
       const manifest = JSON.parse(manifestRaw) as ToolManifest;
-      if (capsuleFolder) {
+      if (capsuleFolder && server.id === "local") {
         const fileTools = new Set(["fs_read_file", "fs_list_dir", "fs_create_folder"]);
         manifest.tools = manifest.tools.filter(tool => fileTools.has(tool.name));
       }
@@ -117,7 +117,11 @@ export class McpToolRegistry {
         serverId: server.id,
         command: server.command,
         args: resolvedArgs,
-        env: capsuleFolder ? { PENGU_CAPSULE_FOLDER: capsuleFolder, PENGU_APPROVED_ROOTS: capsuleFolder } : { PENGU_CAPSULE_FOLDER: "" },
+        env: {
+          PENGU_CAPSULE_FOLDER: capsuleFolder ?? "",
+          PENGU_GOOGLE_CREDENTIAL_DIR: credentialDir ?? "",
+          ...(capsuleFolder && { PENGU_APPROVED_ROOTS: capsuleFolder }),
+        },
       });
       await this.registerServer(conn, manifest);
     }

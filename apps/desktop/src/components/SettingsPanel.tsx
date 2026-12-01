@@ -1,3 +1,4 @@
+import { GoogleConnection } from "./GmailConnectButton";
 import type { ServerEvent } from "../state/wsClient";
 
 interface Props {
@@ -11,12 +12,26 @@ export function SettingsPanel({ events, send, status }: Props) {
   const feedback = [...events].reverse().find(event => event.type === "settings.state" || event.code === "SETTINGS_ERROR");
   if (status !== "connected") return <p role="status">Connect to Pengu to manage settings.</p>;
   if (!snapshot) return <p role="status">{String(feedback?.message ?? "Waiting for settings from the agent…")}</p>;
-  const settings = snapshot.settings as { permissionMode: string; privacy: boolean; language: string; browserProfile: string };
+  const settings = snapshot.settings as { permissionMode: string; privacy: boolean; language: string; browserProfile: string; modelProvider?: string; ollamaModel?: string };
   const languages = snapshot.languages as Record<string, string>;
   const profiles = snapshot.profiles as string[];
   const change = (patch: Record<string, string | boolean>) => send({ type: "settings.update", patch });
   return <div className="desktop-settings">
     {Boolean(snapshot.capsule) && <p>Context capsule · {String(snapshot.capsule)}</p>}
+    <GoogleConnection service="gmail" events={events} send={send} manage />
+    <GoogleConnection service="calendar" events={events} send={send} manage />
+    <label>Chat provider<select value={settings.modelProvider ?? "sarvam"} onChange={e => change({ modelProvider: e.target.value })}>
+      <option value="sarvam">Sarvam AI · GLM 5.3</option>
+      <option value="ollama">Ollama · Local</option>
+    </select></label>
+    {settings.modelProvider === "ollama" && <form className="request-actions" key={settings.ollamaModel} onSubmit={event => {
+      event.preventDefault();
+      const name = new FormData(event.currentTarget).get("model");
+      if (typeof name === "string") change({ ollamaModel: name.trim() });
+    }}>
+      <label>Installed Ollama model <input name="model" required maxLength={120} defaultValue={settings.ollamaModel} /></label>
+      <button type="submit">Save model</button>
+    </form>}
     <label>Permission mode<select value={settings.permissionMode} onChange={e => change({ permissionMode: e.target.value })}>
       <option value="manual">Manual Approval</option><option value="smart">Smart Access</option><option value="full">Full Access</option>
     </select></label>
@@ -31,7 +46,7 @@ export function SettingsPanel({ events, send, status }: Props) {
       {profiles.map(profile => <option key={profile}>{profile}</option>)}
     </select></label>}
     <label><input type="checkbox" checked={settings.privacy} onChange={e => change({ privacy: e.target.checked })}/> Privacy Mode</label>
-    <p>Local AI and speech are unavailable. Enabling Privacy Mode stops chat and speech processing.</p>
+    <p>Privacy Mode allows typed Ollama chat and approved file tools. Browser, Google services, app launch, shell commands, and voice are unavailable.</p>
     {feedback?.code === "SETTINGS_ERROR" && <p role="alert">{String(feedback.message)}</p>}
   </div>;
 }

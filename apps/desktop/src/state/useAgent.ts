@@ -17,11 +17,11 @@ export function useAgent() {
       applyServerMessage(event);
       setEvents(old => {
         const next = { ...event, receivedAt: Date.now() };
-        const history = event.type === "settings.state" ? old.filter(e => e.type !== "settings.state") : old;
-        const recent = history.slice(-198);
-        const settings = history.find(e => e.type === "settings.state");
-        if (settings && !recent.includes(settings)) recent.unshift(settings);
-        return [...recent, next];
+        const isSnapshot = (value: ServerEvent) => value.type === "settings.state" || value.type === "google.auth.status";
+        const history = old.filter(previous => !isSnapshot(event) ||
+          previous.type !== event.type || previous.service !== event.service);
+        const recent = new Set(history.filter(previous => !isSnapshot(previous)).slice(-198));
+        return [...history.filter(previous => isSnapshot(previous) || recent.has(previous)), next];
       });
     }, setStatus).then((value) => {
       if (!active) return value.close();

@@ -57,6 +57,7 @@ export interface AgentRuntimeOptions {
   maxTurns?: number;
   browserProfile?: () => string;
   capsuleFolder?: string;
+  toolAvailable?: (name: string) => boolean;
 }
 
 export class AgentRuntimeLoop {
@@ -69,6 +70,7 @@ export class AgentRuntimeLoop {
   private readonly maxTurns: number;
   private readonly browserProfile?: () => string;
   private readonly capsuleFolder?: string;
+  private readonly toolAvailable: (name: string) => boolean;
 
   private readonly activeTasks = new Map<string, ActiveTaskContext>();
   private readonly approvalToTask = new Map<string, string>();
@@ -77,6 +79,7 @@ export class AgentRuntimeLoop {
     this.glm = options.glm;
     this.browserProfile = options.browserProfile;
     this.capsuleFolder = options.capsuleFolder;
+    this.toolAvailable = options.toolAvailable ?? (() => true);
     this.registry = options.registry;
     this.gate = options.gate;
     this.store = options.store;
@@ -135,6 +138,10 @@ export class AgentRuntimeLoop {
   ): Promise<void> {
     const taskId = this.approvalToTask.get(approvalId);
     const ctx = taskId ? this.activeTasks.get(taskId) : undefined;
+    if (decision === "approve" && ctx?.pendingApproval && !this.toolAvailable(ctx.pendingApproval.step.tool)) {
+      this.emit({ type: "error", code: "PRIVACY_MODE", message: "Privacy Mode blocks approval of this tool." });
+      return;
+    }
     const resolution = await this.gate.resolveDecision(approvalId, decision);
 
     if (!ctx || !ctx.pendingApproval || ctx.pendingApproval.approvalId !== approvalId) {
@@ -290,10 +297,16 @@ export class AgentRuntimeLoop {
     for (let turn = 0; turn < this.maxTurns; turn++) {
       if (ctx.cancelled) return;
 
-      const completion = await this.glm.complete(
-        ctx.messages,
-        this.registry.getModelVisibleTools()
-      );
+      let completion;
+      try {
+        completion = await this.glm.complete(ctx.messages, this.registry.getModelVisibleTools().filter(tool => this.toolAvailable(tool.function.name)));
+      } catch (error) {
+        if (ctx.cancelled) return;
+        const message = error instanceof Error ? error.message : "Chat provider failed.";
+        ctx.unresolved.push(message);
+        await this.finishTask(ctx, message);
+        return;
+      }
 
       // No tool calls => final assistant summary
       if (completion.toolCalls.length === 0) {
@@ -380,7 +393,9 @@ export class AgentRuntimeLoop {
     if (step.tool.startsWith("browser_") && this.browserProfile) {
       step.args = { ...step.args, profile: this.browserProfile() };
     }
-    const gateDecision = await this.gate.evaluate({
+    const gateDecision = !this.toolAvailable(step.tool)
+      ? { outcome: "deny" as const, code: "PRIVACY_MODE", reason: "This tool is unavailable in Privacy Mode." }
+      : await this.gate.evaluate({
       taskId: ctx.taskId,
       stepId: step.stepId,
       server: step.server,

@@ -32,7 +32,24 @@ test("desktop settings control live agent approvals, scoped folder creation, lan
   const folder = path.join(dir, "reports");
   let proposal = { name: "fs_create_folder", arguments: JSON.stringify({ path: folder }) };
   let modelCalls = 0;
-  t.mock.method(globalThis, "fetch", async (_url, init) => {
+  let ollamaCalls = 0;
+  let remoteModel = false;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (String(url).startsWith("http://127.0.0.1:11434/")) {
+      const body = JSON.parse(String(init.body));
+      assert.equal(body.model, "fixture:latest");
+      if (String(url).endsWith("/api/show")) return Response.json({ capabilities: ["completion", "tools"], remote_host: remoteModel ? "https://ollama.com" : undefined });
+      assert.deepEqual(body.tools.map(tool => tool.function.name).sort(), ["fs_create_folder", "fs_list_dir", "fs_read_file"]);
+      const last = body.messages.at(-1);
+      if (last.role !== "tool") {
+        return Response.json({ choices: [{ message: {
+          content: JSON.stringify({ name: "fs_list_dir", arguments: { path: dir } }),
+        } }] });
+      }
+      assert.match(last.content, /local_tool_result/);
+      ollamaCalls++;
+      return Response.json({ choices: [{ message: { content: "Local reply." } }] });
+    }
     const { messages } = JSON.parse(String(init.body));
     assert.match(messages[0].content, /hi-IN/);
     modelCalls++;
@@ -128,9 +145,17 @@ test("desktop settings control live agent approvals, scoped folder creation, lan
       const reply = await exchange(request, "error");
       assert.ok(reply.type === "error" && reply.message.includes("Privacy Mode"));
     }
+    await update({ modelProvider: "ollama", ollamaModel: "fixture:latest" });
+    const local = await ask("task.finished");
+    assert.ok(local.type === "task.finished" && local.summary === "Local reply.");
+    assert.equal(ollamaCalls, 1);
+    remoteModel = true;
+    const blocked = await ask("task.finished");
+    assert.ok(blocked.type === "task.finished" && blocked.summary?.includes("downloaded Ollama chat model"));
+    assert.equal(ollamaCalls, 1);
     assert.equal(modelCalls, count);
     assert.equal(voiceCalls.length, 2);
-    assert.deepEqual(new AgentSettings().current, { permissionMode: "full", language: "hi-IN", browserProfile: "Profile 2", privacy: true });
+    assert.deepEqual(new AgentSettings().current, { permissionMode: "full", language: "hi-IN", browserProfile: "Profile 2", privacy: true, modelProvider: "ollama", ollamaModel: "fixture:latest" });
     ws.close();
   } finally {
     await agent.shutdown();

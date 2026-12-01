@@ -37,6 +37,9 @@ export async function createAgentTransport(
         retry = 0;
         onStatus("connected");
         socket?.send(JSON.stringify({ type: "settings.request" }));
+        for (const service of ["gmail", "calendar"]) {
+          socket?.send(JSON.stringify({ type: "google.auth.status.request", service }));
+        }
         while (backlog.length) socket?.send(JSON.stringify(backlog.shift()));
       };
       socket.onmessage = (message) => {
@@ -59,6 +62,7 @@ export async function createAgentTransport(
   return {
     send(event) {
       if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(event));
+      else if (typeof event.type === "string" && event.type.startsWith("google.auth.")) return;
       else if (event.type === "settings.update") onEvent({ type: "error", code: "SETTINGS_ERROR", message: "Disconnected. Reconnect to change settings." });
       else if (backlog.length < 50) backlog.push(event);
     },
