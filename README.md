@@ -26,9 +26,15 @@ Each name, such as `college` or `work`, gets a separate task database, history, 
 
 Named capsules expose the three local file tools and can connect Gmail and Calendar separately in Workspace → Settings. Each capsule stores its own Google credentials. Choose the intended account in the Google consent window. Switch by closing the desktop and agent, changing the name in both terminals, and restarting. To return to the original workspace, run `Remove-Item Env:PENGU_CAPSULE` in both terminals and restart.
 
+## Folder access on Windows
+
+In Workspace → Settings → Folder access, enter a local folder path and select **Add folder**. Selecting folders replaces the default file-tool access with read-only access to those folders and their descendants. **Remove** revokes a folder. Removing the last folder turns off file access. Capsules use their own isolated folder.
+
+Ask Pengu to list a directory or read a UTF-8 text file up to 32 KiB. Selected folders use PowerShell’s `Get-ChildItem` and `Get-Content` with literal paths.
+
 ## Local chat with Ollama
 
-Start Ollama on this computer and download a chat model, for example `ollama pull qwen3:4b`. In Workspace → Settings, select **Ollama · Local**, enter the installed model name, and select **Save model**. Settings apply to the current workspace or capsule. Ollama uses the loopback server at `127.0.0.1:11434`. For an Ollama installation configured exclusively for local inference, set `OLLAMA_NO_CLOUD=1` and restart Ollama.
+Start Ollama on this computer. In Workspace → Settings, select **Ollama · Local**, then pick an installed chat model. Models labeled **Chat and tools** support Pengu actions. If the list is empty, download a chat model with `ollama pull qwen3:4b` and select **Refresh models**. Settings apply to the current workspace or capsule. Pengu connects to Ollama at `127.0.0.1:11434`. For exclusively local inference, set `OLLAMA_NO_CLOUD=1` and restart Ollama.
 
 Models that support tool calling can use Pengu’s normal tools and approvals with Privacy Mode off. Privacy Mode allows typed Ollama chat and scoped file tools. Browser, Google services, app launch, shell commands, and cloud speech are unavailable in that mode. Selecting Ollama leaves ElevenLabs speech available when Privacy Mode is off.
 

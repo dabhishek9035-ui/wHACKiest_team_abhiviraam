@@ -15,6 +15,7 @@ import {
   type VoiceService,
 } from "@pengu/contracts";
 import type { AgentRuntimeLoop } from "../runtime/loop.js";
+import { listOllamaModels } from "../llm/ollama.js";
 import { extractTokenFromRequest, verifyWsAuthToken } from "./auth.js";
 
 import type { AgentSettings } from "../settings.js";
@@ -260,6 +261,14 @@ export class AgentWsServer {
       switch (msg.type) {
         case "settings.request":
           if (this.settings) this.sendTo(client, this.settings.snapshot());
+          break;
+        case "ollama.models.request":
+          try {
+            this.sendTo(client, { type: "ollama.models", models: await listOllamaModels() });
+          } catch (error) {
+            this.sendTo(client, { type: "ollama.models", models: [],
+              error: error instanceof Error ? error.message : "Could not list installed Ollama models." });
+          }
           break;
         case "settings.update":
           if (!this.settings) throw new Error("Settings unavailable.");

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, realpathSync, statSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { DesktopSettings, ServerEvent } from "@pengu/contracts";
@@ -11,7 +11,7 @@ const validProfile = (value: unknown): value is string =>
 
 export class AgentSettings {
   private value = defaults;
-  constructor(private readonly filename = path.join(path.dirname(process.env.PENGU_DB_PATH || defaultDatabasePath()), "settings.json"),
+  constructor(readonly filename = path.join(path.dirname(process.env.PENGU_DB_PATH || defaultDatabasePath()), "settings.json"),
     private readonly chromeDir = path.join(process.env.LOCALAPPDATA ?? "", "Google", "Chrome", "User Data"), readonly capsule?: string) {
     if (existsSync(filename)) this.value = this.validate({ ...defaults, ...JSON.parse(readFileSync(filename, "utf8")) });
   }
@@ -32,7 +32,14 @@ export class AgentSettings {
   }
   update(patch: Partial<DesktopSettings>) {
     if (!patch || typeof patch !== "object" || Array.isArray(patch) || !Object.keys(patch).length ||
-      Object.keys(patch).some(key => !Object.hasOwn(defaults, key))) throw new Error("Unknown setting.");
+      Object.keys(patch).some(key => key !== "readFolders" && !Object.hasOwn(defaults, key))) throw new Error("Unknown setting.");
+    if (Object.hasOwn(patch, "readFolders")) {
+      if (this.capsule || !Array.isArray(patch.readFolders) || patch.readFolders.length > 64) throw new Error("Invalid folder selection.");
+      patch = { ...patch, readFolders: [...new Set(patch.readFolders.map(folder => {
+        if (typeof folder !== "string" || !/^[a-z]:[\\/]/i.test(folder) || !statSync(folder).isDirectory()) throw new Error("Enter an existing local folder path.");
+        return realpathSync.native(folder);
+      }))] };
+    }
     const next = this.validate({ ...this.value, ...patch });
     if (patch.browserProfile !== undefined && !this.profiles().includes(next.browserProfile)) throw new Error("Chrome profile is unavailable.");
     mkdirSync(path.dirname(this.filename), { recursive: true, mode: 0o700 });

@@ -14,5 +14,5 @@ export function HistoryList({ events }: { events: ServerEvent[] }) {
     }
   }
   const history = [...tasks.values()].reverse().filter(task => terminal.has(String(task.status)));
-  return <section className="history-list">{history.length ? history.map((task) => <article className="task-card" key={String(task.taskId)}><h3>{String(task.request ?? "Task")}</h3><b className={`outcome outcome-${task.status}`}>{String(task.status)}</b><FormattedReply text={String(task.summary ?? "")}/>{task.unresolved && Array.isArray(task.unresolved) && task.unresolved.length ? <p>Unresolved: {task.unresolved.join(", ")}</p> : null}</article>) : <p>Finished tasks will appear here when the agent reports their outcomes.</p>}</section>;
+  return <section className="history-list">{history.length ? history.map((task) => <article className="task-card" key={String(task.taskId)}><h3>{String(task.request ?? "Task")}</h3><b className={`outcome outcome-${task.status}`}>{String(task.status)}</b><FormattedReply text={String(task.summary ?? "")}/>{task.unresolved && Array.isArray(task.unresolved) && task.unresolved.some(reason => reason !== task.summary) ? <p>Unresolved: {task.unresolved.filter(reason => reason !== task.summary).join(", ")}</p> : null}</article>) : <p>Finished tasks will appear here when the agent reports their outcomes.</p>}</section>;
 }

@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { GoogleConnection } from "./GmailConnectButton";
 import type { ServerEvent } from "../state/wsClient";
 
@@ -12,7 +13,7 @@ export function SettingsPanel({ events, send, status }: Props) {
   const feedback = [...events].reverse().find(event => event.type === "settings.state" || event.code === "SETTINGS_ERROR");
   if (status !== "connected") return <p role="status">Connect to Pengu to manage settings.</p>;
   if (!snapshot) return <p role="status">{String(feedback?.message ?? "Waiting for settings from the agent…")}</p>;
-  const settings = snapshot.settings as { permissionMode: string; privacy: boolean; language: string; browserProfile: string; modelProvider?: string; ollamaModel?: string };
+  const settings = snapshot.settings as { readFolders?: string[]; permissionMode: string; privacy: boolean; language: string; browserProfile: string; modelProvider?: string; ollamaModel?: string };
   const languages = snapshot.languages as Record<string, string>;
   const profiles = snapshot.profiles as string[];
   const change = (patch: Record<string, string | boolean>) => send({ type: "settings.update", patch });
@@ -24,14 +25,18 @@ export function SettingsPanel({ events, send, status }: Props) {
       <option value="sarvam">Sarvam AI · GLM 5.3</option>
       <option value="ollama">Ollama · Local</option>
     </select></label>
-    {settings.modelProvider === "ollama" && <form className="request-actions" key={settings.ollamaModel} onSubmit={event => {
-      event.preventDefault();
-      const name = new FormData(event.currentTarget).get("model");
-      if (typeof name === "string") change({ ollamaModel: name.trim() });
-    }}>
-      <label>Installed Ollama model <input name="model" required maxLength={120} defaultValue={settings.ollamaModel} /></label>
-      <button type="submit">Save model</button>
-    </form>}
+    {settings.modelProvider === "ollama" && <OllamaModelPicker events={events} send={send} selected={settings.ollamaModel} />}
+    {!snapshot.capsule && <fieldset className="folder-access"><legend>Folder access</legend>
+      <p>Choose local folders Pengu can read with PowerShell, including their subfolders.</p>
+      {(settings.readFolders ?? []).map(folder => <div className="folder-entry" key={folder}><span>{folder}</span> <button type="button" onClick={() =>
+        send({ type: "settings.update", patch: { readFolders: settings.readFolders?.filter(path => path !== folder) } })}>Remove</button></div>)}
+      <form onSubmit={event => {
+        event.preventDefault();
+        const folder = String(new FormData(event.currentTarget).get("folder") ?? "").trim();
+        if (folder) send({ type: "settings.update", patch: { readFolders: [...(settings.readFolders ?? []), folder] } });
+      }}><label>Local folder path<input name="folder" required placeholder="C:\Projects" /></label><button>Add folder</button></form>
+      {settings.readFolders === undefined && <button onClick={() => send({ type: "settings.update", patch: { readFolders: [] } })}>Disable default folder access</button>}
+    </fieldset>}
     <label>Permission mode<select value={settings.permissionMode} onChange={e => change({ permissionMode: e.target.value })}>
       <option value="manual">Manual Approval</option><option value="smart">Smart Access</option><option value="full">Full Access</option>
     </select></label>
@@ -48,5 +53,32 @@ export function SettingsPanel({ events, send, status }: Props) {
     <label><input type="checkbox" checked={settings.privacy} onChange={e => change({ privacy: e.target.checked })}/> Privacy Mode</label>
     <p>Privacy Mode allows typed Ollama chat and approved file tools. Browser, Google services, app launch, shell commands, and voice are unavailable.</p>
     {feedback?.code === "SETTINGS_ERROR" && <p role="alert">{String(feedback.message)}</p>}
+  </div>;
+}
+
+function OllamaModelPicker({ events, send, selected }: Pick<Props, "events" | "send"> & { selected?: string }) {
+  const result = events.findLast(event => event.type === "ollama.models");
+  const [previousResult, setPreviousResult] = useState(result);
+  const loading = !result || result === previousResult;
+  const models = loading ? [] : result.models as { name: string; tools: boolean }[];
+  const activeModel = models.find(model => model.name === selected);
+  const error = loading ? undefined : result.error as string | undefined;
+
+  useEffect(() => { send({ type: "ollama.models.request" }); }, [send]);
+
+  return <div className="model-picker">
+    <label>Installed Ollama model<select value={activeModel?.name ?? ""} disabled={!models.length}
+      onChange={event => send({ type: "settings.update", patch: { ollamaModel: event.target.value } })}>
+      {!activeModel && <option value="" disabled>Choose a model</option>}
+      {models.map(model => <option key={model.name} value={model.name}>
+        {model.name} · {model.tools ? "Chat and tools" : "Chat only"}
+      </option>)}
+    </select></label>
+    <button type="button" disabled={loading} onClick={() => {
+      setPreviousResult(result);
+      send({ type: "ollama.models.request" });
+    }}>Refresh models</button>
+    <p role="status">{loading ? "Checking installed Ollama models…" : error ||
+      (!models.length ? "No downloaded Ollama chat models found." : !activeModel && selected ? `${selected} is unavailable. Choose an installed model.` : null)}</p>
   </div>;
 }

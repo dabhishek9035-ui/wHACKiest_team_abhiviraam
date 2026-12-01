@@ -221,6 +221,7 @@ async function startServices(
   const credentialDir = capsule && path.join(capsule.directory, "google");
   // The config lives under src/mcp in development; tsc does not copy JSON files
   // into dist, so compiled startup needs the source-tree fallback.
+  const settings = new AgentSettings(capsule && path.join(capsule.directory, "settings.json"), undefined, capsule?.name);
   const configCandidates = [
     path.join(currentDir, "mcp", "servers.config.json"),
     path.resolve(currentDir, "..", "src", "mcp", "servers.config.json"),
@@ -229,7 +230,7 @@ async function startServices(
     configCandidates.find((candidate) => existsSync(candidate)) ??
     path.join(currentDir, "mcp", "servers.config.json");
   try {
-    await registry.loadFromConfigFile(serversConfigPath, capsule && path.join(capsule.directory, "files"), credentialDir);
+    await registry.loadFromConfigFile(serversConfigPath, capsule && path.join(capsule.directory, "files"), credentialDir, capsule ? undefined : settings.filename);
   } catch (err) {
     if (capsule) throw err;
     console.warn(
@@ -241,10 +242,11 @@ async function startServices(
   function localToolIds(tool: string, field: string): string[] {
     const registered = registry.getTool(tool);
     if (registered?.server !== "local") return [];
-    const properties = registered.inputSchema.properties as Record<string, { enum?: unknown; const?: unknown }> | undefined;
+    const properties = registered.inputSchema.properties as Record<string, { enum?: unknown; examples?: unknown; const?: unknown }> | undefined;
     const schema = properties?.[field];
     if (typeof schema?.const === "string") return [schema.const];
-    return Array.isArray(schema?.enum) ? schema.enum.filter((id): id is string => typeof id === "string") : [];
+    const values = schema?.enum ?? schema?.examples;
+    return Array.isArray(values) ? values.filter((id): id is string => typeof id === "string") : [];
   }
 
   const scopeConfig: ScopeConfig = options.scopeConfig ?? {
@@ -263,6 +265,7 @@ async function startServices(
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean),
+    get selectedReadFolders() { return settings.current.readFolders; },
     fileReadRoots: localToolIds("fs_read_file", "root"),
     allowlistedApps: localToolIds("app_launch", "appId"),
     allowlistedShellCommands: localToolIds("shell_run_restricted", "commandId"),
@@ -272,7 +275,7 @@ async function startServices(
   const googleAuthorization = new GoogleAuthorization(googleDist, credentialDir, registry,
     event => wsServer?.broadcast(event));
 
-  const settings = new AgentSettings(capsule && path.join(capsule.directory, "settings.json"), undefined, capsule?.name);
+
   const gate = new PolicyApprovalGate({
     permissionMode: () => settings.current.permissionMode,
     approvalSecret,
@@ -307,9 +310,9 @@ async function startServices(
         Intl.DateTimeFormat().resolvedOptions().timeZone + ".";
       const localized = messages.map(m => m.role === "system"
         ? { ...m, content: m.content + "\nRespond in the interaction language " + settings.current.language + ". Current permission mode: " + settings.current.permissionMode +
-            ". For clear user requests, propose the tool directly. The local gate shows any required approval dialog. Ask for missing information when necessary." + timeContext } : m);
+            ". For clear user requests, propose the tool directly. The local gate shows any required approval dialog. Ask for missing information when necessary." + timeContext + (current.readFolders ? "\nUse fs_list_dir and fs_read_file for PowerShell reads. Selected read-only folders: " + JSON.stringify(current.readFolders) : "") } : m);
       if (current.modelProvider === "ollama") {
-        return completeWithOllama(current.ollamaModel, localized, tools);
+        return completeWithOllama(current.ollamaModel, localized, tools, current.privacy);
       }
       settings.requireCloud();
       glm ??= createGlmClient({ apiKey: sarvamApiKey });

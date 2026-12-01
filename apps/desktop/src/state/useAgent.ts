@@ -17,7 +17,7 @@ export function useAgent() {
       applyServerMessage(event);
       setEvents(old => {
         const next = { ...event, receivedAt: Date.now() };
-        const isSnapshot = (value: ServerEvent) => value.type === "settings.state" || value.type === "google.auth.status";
+        const isSnapshot = (value: ServerEvent) => value.type === "settings.state" || value.type === "google.auth.status" || value.type === "ollama.models";
         const history = old.filter(previous => !isSnapshot(event) ||
           previous.type !== event.type || previous.service !== event.service);
         const recent = new Set(history.filter(previous => !isSnapshot(previous)).slice(-198));

@@ -101,7 +101,7 @@ export class McpToolRegistry {
     return registered;
   }
 
-  async loadFromConfigFile(configPath: string, capsuleFolder?: string, credentialDir?: string): Promise<void> {
+  async loadFromConfigFile(configPath: string, capsuleFolder?: string, credentialDir?: string, settingsFile?: string): Promise<void> {
     const raw = await readFile(configPath, "utf8");
     const parsed = JSON.parse(raw) as ServersConfigFile;
     const baseDir = path.dirname(configPath);
@@ -123,6 +123,7 @@ export class McpToolRegistry {
         command: server.command,
         args: resolvedArgs,
         env: {
+          ...(settingsFile && server.id === "local" && { PENGU_FOLDER_SETTINGS: settingsFile }),
           PENGU_CAPSULE_FOLDER: capsuleFolder ?? "",
           PENGU_GOOGLE_CREDENTIAL_DIR: credentialDir ?? "",
           ...(capsuleFolder && { PENGU_APPROVED_ROOTS: capsuleFolder }),

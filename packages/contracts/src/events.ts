@@ -112,6 +112,7 @@ export interface GoogleAuthClientEvent {
 }
 
 export interface DesktopSettings {
+  readFolders?: string[];
   modelProvider: "sarvam" | "ollama";
   ollamaModel: string;
   permissionMode: "manual" | "smart" | "full";
@@ -122,6 +123,7 @@ export interface DesktopSettings {
 
 export type ClientMessage =
   | { type: "settings.request" }
+  | { type: "ollama.models.request" }
   | { type: "settings.update"; patch: Partial<DesktopSettings> }
   | UserMessageClientEvent
   | ApprovalDecisionClientEvent
@@ -221,6 +223,7 @@ export interface ErrorServerEvent {
 
 export type ServerEvent =
   | { type: "settings.state"; capsule?: string; settings: DesktopSettings; profiles: string[]; languages: Record<string, string> }
+  | { type: "ollama.models"; models: { name: string; tools: boolean }[]; error?: string }
   | TaskCreatedServerEvent
   | TaskStepServerEvent
   | ApprovalRequestedServerEvent

@@ -28,6 +28,8 @@ import type {
 import { LocalToolError } from "./types.js";
 import { createFolder } from "./tools/create-folder.js";
 import { readFileText } from "./tools/read-file.js";
+import { readSelectedFolder } from "./tools/selected-folders.js";
+import { existsSync } from "node:fs";
 import { listDir } from "./tools/list-dir.js";
 import { chromeSession } from "./tools/chrome-session.js";
 import { openUrl } from "./tools/open-url.js";
@@ -143,6 +145,10 @@ export function createLocalServerCore(deps: LocalServerDeps = {}): LocalServerCo
     approval?: unknown,
   ): Promise<ToolResult> {
     try {
+      if (name.startsWith("fs_") && !env.PENGU_CAPSULE_FOLDER && env.PENGU_FOLDER_SETTINGS && existsSync(env.PENGU_FOLDER_SETTINGS)) {
+        const folders = JSON.parse(readFileSync(env.PENGU_FOLDER_SETTINGS, "utf8")).readFolders;
+        if (folders !== undefined) return await readSelectedFolder(name, args, folders);
+      }
       switch (name) {
         case "fs_create_folder":
           return createFolder(ctx, args);
@@ -239,7 +245,7 @@ export function buildMcpServer(core: LocalServerCore): McpServer {
   );
   register("fs_read_file", "Read UTF-8 text from an approved folder.", {
     path: z.string().min(1),
-    root: z.enum(core.roots().map(root => root.absolute)).optional().describe("Approved folder. Defaults to the first folder listed."),
+    root: z.string().meta({ examples: core.roots().map(root => root.absolute) }).optional().describe("Approved folder. Defaults to the first folder listed."),
   }, args => core.callTool("fs_read_file", args));
   register(
     "fs_list_dir",

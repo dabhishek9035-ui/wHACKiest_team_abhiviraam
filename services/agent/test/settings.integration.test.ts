@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, realpathSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { startAgent } from "../src/main.js";
@@ -34,11 +34,24 @@ test("desktop settings control live agent approvals, scoped folder creation, lan
   let modelCalls = 0;
   let ollamaCalls = 0;
   let remoteModel = false;
+  let ollamaOffline = false;
   t.mock.method(globalThis, "fetch", async (url, init) => {
     if (String(url).startsWith("http://127.0.0.1:11434/")) {
+      if (String(url).endsWith("/api/tags")) {
+        if (ollamaOffline) throw new TypeError("fetch failed");
+        return Response.json({ models: ["fixture:latest", "chat-only:latest", "embedding:latest", "hosted:cloud", "remote-alias:latest", "removed:latest"]
+          .map(name => ({ name })) });
+      }
       const body = JSON.parse(String(init.body));
+      if (String(url).endsWith("/api/show")) {
+        if (body.model === "chat-only:latest") return Response.json({ capabilities: ["completion"] });
+        if (body.model === "embedding:latest") return Response.json({ capabilities: ["embedding"] });
+        if (body.model === "remote-alias:latest") return Response.json({ capabilities: ["completion"], remote_model: "cloud-only" });
+        if (body.model === "removed:latest") return new Response(null, { status: 404 });
+        assert.equal(body.model, "fixture:latest");
+        return Response.json({ capabilities: ["completion", "tools"], remote_host: remoteModel ? "https://ollama.com" : undefined });
+      }
       assert.equal(body.model, "fixture:latest");
-      if (String(url).endsWith("/api/show")) return Response.json({ capabilities: ["completion", "tools"], remote_host: remoteModel ? "https://ollama.com" : undefined });
       if (body.messages[0].content.startsWith("Check whether a proposed operation")) {
         const { request } = JSON.parse(body.messages[1].content);
         return Response.json({ choices: [{ message: { content: request.includes("Are you able to help?") ? "DENY" : "ALLOW" } }] });
@@ -95,6 +108,13 @@ test("desktop settings control live agent approvals, scoped folder creation, lan
     const ask = (type: ServerEvent["type"]) => exchange({ type: "user.message", text: "Demo", source: "text" }, type);
     const initial = await exchange({ type: "settings.request" }, "settings.state");
     assert.ok(initial.type === "settings.state" && initial.profiles.includes("Profile 2"));
+    assert.deepEqual(await exchange({ type: "ollama.models.request" }, "ollama.models"), {
+      type: "ollama.models", models: [{ name: "chat-only:latest", tools: false }, { name: "fixture:latest", tools: true }],
+    });
+    ollamaOffline = true;
+    const offline = await exchange({ type: "ollama.models.request" }, "ollama.models");
+    assert.ok(offline.type === "ollama.models" && offline.models.length === 0 && offline.error?.includes("Cannot reach Ollama"));
+    ollamaOffline = false;
     await update({ permissionMode: "manual", language: "hi-IN", browserProfile: "Profile 2" });
     const approval = await ask("approval.requested");
     assert.ok(approval.type === "approval.requested");
@@ -190,8 +210,60 @@ test("desktop settings control live agent approvals, scoped folder creation, lan
     assert.equal(modelCalls, count);
     assert.equal(voiceCalls.length, 2);
     assert.deepEqual(new AgentSettings().current, { permissionMode: "full", language: "hi-IN", browserProfile: "Profile 2", privacy: true, modelProvider: "ollama", ollamaModel: "fixture:latest" });
+    const shared = path.join(realpathSync.native(dir), "chosen");
+    const nested = path.join(shared, "nested");
+    mkdirSync(nested, { recursive: true });
+    writeFileSync(path.join(nested, "data [1].json"), "fixture contents");
+    await update({ readFolders: [shared] });
+    const listing = await agent.registry.invokeTool("fs_list_dir", { path: nested });
+    assert.ok(listing.ok && JSON.stringify(listing.data).includes("data [1].json"), JSON.stringify(listing.error));
+    const read = await agent.registry.invokeTool("fs_read_file", { path: path.join(nested, "data [1].json") });
+    assert.ok(read.ok && JSON.stringify(read.data).includes("fixture contents"), JSON.stringify(read.error));
+    assert.equal((await agent.registry.invokeTool("fs_list_dir", { path: dir })).ok, false);
+    await update({ readFolders: [] });
+    assert.equal((await agent.registry.invokeTool("fs_list_dir", { path: shared })).ok, false);
+    await update({ readFolders: [dir] });
     ws.close();
   } finally {
     await agent.shutdown();
+  }
+});
+
+test("Ollama executes next calendar and latest mail questions using verified results", async t => {
+  const { completeWithOllama } = await import("../src/llm/ollama.js");
+  const { buildUserTurnMessage, formatToolOutputForLlm } = await import("../src/llm/prompts.js");
+  const tools = ["calendar_list_events", "gmail_search_threads", "gmail_read_thread"].map(name =>
+    ({ type: "function" as const, function: { name, description: name, parameters: {} } }));
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (String(url).endsWith("/v1/chat/completions")) {
+      const body = JSON.parse(String(init.body));
+      assert.deepEqual(JSON.parse(body.messages[1].content), [{ subject: "Test mail", body: "Verified message" }]);
+      return Response.json({ choices: [{ message: { content: "Verified message summary" } }] });
+    }
+    assert.match(String(url), /\/api\/show$/);
+    return Response.json({ capabilities: ["completion"] });
+  });
+  for (const request of ["whats my next calender event", "whats in my event calender", "whats my latest mail?", "Can you summarize my latest mail?"]) {
+    const calendar = request.includes("calender");
+    const messages: import("../src/llm/prompts.js").ChatMessage[] = [
+      buildUserTurnMessage(request, "text"),
+    ];
+    for (const [name, data] of calendar
+      ? [["calendar_list_events", { events: [{ summary: "Project meeting", start: { date: "2026-12-02" } }] }]] as const
+      : [["gmail_search_threads", { threads: [{ id: "from-search" }] }], ["gmail_read_thread", { messages: [{ subject: "Test mail", body: "Verified message" }] }]] as const) {
+      const result = await completeWithOllama("fixture", messages, tools);
+      const [call] = result.toolCalls;
+      assert.equal(call?.name, name);
+      if (calendar) assert.equal(call?.args.maxResults, request.includes("next") ? 1 : 5);
+      if (name === "gmail_read_thread") assert.equal(call?.args.threadId, "from-search");
+      messages.push({ role: "assistant", content: "", tool_calls: [{ id: call!.id, type: "function", function: { name, arguments: JSON.stringify(call!.args) } }] },
+        { role: "tool", tool_call_id: call!.id, content: formatToolOutputForLlm(name, { untrusted: true, content: data }, true) });
+    }
+    const final = await completeWithOllama("fixture", messages, tools);
+    assert.match(final.content, calendar ? /Project meeting/ : /Verified message/);
+    assert.equal(final.toolCalls.length, 0);
+    if (request.includes("summarize")) assert.equal(final.content, "Verified message summary");
+    await assert.rejects(completeWithOllama("fixture", messages, tools, true), /Privacy Mode is on/);
+    await assert.rejects(completeWithOllama("fixture", messages, []), /unavailable/);
   }
 });

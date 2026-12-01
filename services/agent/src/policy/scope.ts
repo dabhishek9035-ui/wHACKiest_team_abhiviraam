@@ -11,6 +11,7 @@ export interface ScopeConfig {
   grantedScopes: string[];
   /** Approved root directories for fs_create_folder and fs_list_dir. */
   approvedRoots: string[];
+  selectedReadFolders?: string[];
   fileReadRoots?: string[];
   /** Allowlisted application IDs for app_launch. */
   allowlistedApps: string[];
@@ -54,6 +55,13 @@ export function checkScope(
     };
   }
 
+  if (config.selectedReadFolders && manifest.name.startsWith("fs_")) {
+    const roots = config.selectedReadFolders;
+    const root = args.root ?? roots[0];
+    const allowed = ["fs_read_file", "fs_list_dir"].includes(manifest.name) && typeof args.path === "string" &&
+      typeof root === "string" && roots.includes(root) && isPathInsideApprovedRoots(path.resolve(root, args.path), roots);
+    return { inScope: allowed, reason: allowed ? "Selected read-only folder." : "Choose a file or directory inside a selected read-only folder." };
+  }
   if (manifest.name === "fs_read_file") {
     const roots = config.fileReadRoots ?? config.approvedRoots;
     const root = args.root ?? roots[0];

@@ -25,11 +25,11 @@ async function api() {
 }
 function stubGuard() { if (process.env.PENGU_GMAIL_STUB === '1') throw new Error('This operation is unavailable in stub mode; connect a real Gmail account.'); }
 
-export async function searchThreads(query: string, maxResults = 10) {
-  if (!query.trim() || query.length > 500) throw new Error('query must contain 1–500 characters');
+export async function searchThreads(query = "", maxResults = 10) {
+  if (query.length > 500) throw new Error('query must be at most 500 characters');
   const gmail = await api();
   if (!gmail) return { untrusted: true, content: { threads: [{ id: 'stub-thread-1', snippet: { untrusted: true, content: 'Explicit local stub fixture (not live Gmail)' } }] } };
-  const result = await gmail.users.threads.list({ userId: 'me', q: query, maxResults: Math.min(Math.max(maxResults, 1), 25) });
+  const result = await gmail.users.threads.list({ userId: 'me', q: query.trim() || undefined, maxResults: Math.min(Math.max(maxResults, 1), 25) });
   return { untrusted: true, content: { threads: (result.data.threads ?? []).map(t => ({ id: t.id, snippet: { untrusted: true, content: t.snippet ?? '' } })) } };
 }
 export async function readThread(threadId: string) {
