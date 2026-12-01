@@ -199,3 +199,60 @@ The classifier uses staged paths, change types, and added code to choose among w
 In chat, enter `git hook run pre-commit` for Pengu itself, `git -C "C:\Projects\my repo" hook run pre-commit` for another repository, or `classify staged changes in "C:\Projects\my repo\src\login.ts"` for one file. Pengu runs its bundled classifier through PowerShell. The reply includes the target's configured hook location when present, the suggested commit subject, and any competing categories. A repo with no installed hook can still be inspected.
 
 The command uses the existing PowerShell permission settings. Smart and Manual modes show the command for approval; Full Access permits this read-only check directly. Privacy Mode and isolated capsules restrict shell access. Inspection reads the index without staging files, creating commits, pushing, or executing scripts supplied by the target repository.
+
+<!-- whackiest:begin -->
+## Project overview
+
+Pengu — persistent, customizable AI desktop companion connecting everyday apps through MCP (wHACKiest 2026, Track 1).
+
+### Languages and frameworks
+
+TypeScript, TypeScript/React, JavaScript, HTML, Rust, CSS, SQL, Node.js, React, Tauri, Vite, Model Context Protocol
+
+### Features and architecture
+
+Entry points: `apps/desktop/src/main.tsx`, `apps/desktop/src-tauri/src/main.rs`, `mcp/gmail/src/server.ts`, `mcp/local/src/server.ts`, `mcp/peer/src/index.ts`, `mcp/peer/src/server.ts`, `packages/contracts/src/index.ts`, `packages/store/src/index.ts`, `relay/src/main.ts`, `relay/src/server.ts`, `services/agent/src/main.ts`. Main repository areas: `apps`, `browser`, `docs`, `fixtures`, `mcp`, `packages`, `relay`, `scripts`, `services`, `tests`, `tools`.
+
+### Installation
+
+```sh
+pnpm install
+```
+
+### Commands
+
+- `pnpm --filter @pengu/desktop run dev` — `vite`
+- `pnpm --filter @pengu/desktop run build` — `tsc -p tsconfig.json --noEmit && vite build`
+- `pnpm --filter @pengu/desktop run test` — `vitest run`
+- `pnpm --filter @pengu/gmail-mcp run build` — `tsc -p tsconfig.json`
+- `pnpm --filter @pengu/gmail-mcp run typecheck` — `tsc -p tsconfig.json --noEmit`
+- `pnpm --filter @pengu/gmail-mcp run test` — `node --test --import tsx test/security.test.ts`
+- `pnpm --filter @pengu/gmail-mcp run calendar:auth` — `tsx src/calendar-auth-cli.ts`
+- `pnpm --filter @pengu/gmail-mcp run gmail:auth` — `tsx src/auth-cli.ts`
+- `pnpm --filter @pengu/local-mcp run build` — `tsc -p tsconfig.json`
+- `pnpm --filter @pengu/local-mcp run test` — `vitest run`
+- `pnpm --filter @pengu/mcp-peer run typecheck` — `tsc -p . --noEmit`
+- `pnpm --filter @pengu/mcp-peer run build` — `tsc -p .`
+- `pnpm --filter @pengu/mcp-peer run test` — `node --import tsx --test test/*.test.ts`
+- `pnpm --filter @pengu/mcp-peer run check:two-process` — `tsx scripts/two-process-check.ts`
+- `pnpm --filter @pengu/mcp-peer run check:venue` — `tsx scripts/venue-check.ts`
+- `pnpm --filter @pengu/mcp-peer run cli` — `tsx scripts/peer-cli.ts`
+
+### Configuration
+
+Environment variable names found in source/config examples (values are never copied): `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `LOCALAPPDATA`, `PENGU_APPROVAL_SECRET`, `PENGU_CAPSULE`, `PENGU_DB_PATH`, `PENGU_GMAIL_STUB`, `PENGU_GOOGLE_CREDENTIAL_DIR`, `PENGU_GOOGLE_DESKTOP`, `PENGU_LOCAL_MCP_CONFIG`, `PENGU_LOG_LEVEL`, `PENGU_STORE_SCHEMA`, `PENGU_WS_TOKEN`, `SARVAM_API_KEY`, `VITE_PENGU_MOCK`, `XDG_DATA_HOME`.
+
+### Repository layout
+
+- `apps`
+- `browser`
+- `docs`
+- `fixtures`
+- `mcp`
+- `packages`
+- `relay`
+- `scripts`
+- `services`
+- `tests`
+- `tools`
+<!-- whackiest:end -->
