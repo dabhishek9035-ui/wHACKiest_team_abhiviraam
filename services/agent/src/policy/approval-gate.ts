@@ -347,6 +347,9 @@ export class PolicyApprovalGate {
       return { approved: false, invalidated: true, reason, pending: state };
     }
 
+    if (state.status !== "pending" || this.now() >= Date.parse(state.expiresAt)) {
+      return { approved: false, invalidated: true, reason: "Approval is no longer active.", pending: state };
+    }
     const liveArgsHash = computeArgsHash(fresh.resolvedArgs);
     if (liveArgsHash !== state.argsHash) {
       const reason =
@@ -411,6 +414,24 @@ export class PolicyApprovalGate {
       return {
         ok: false,
         reason: `Preview tool '${previewTool}' failed: ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+
+    if (tool === "calendar_create_event") {
+      const { calendarId, event } = raw;
+      if (typeof calendarId !== "string" || !calendarId || !event || typeof event !== "object" || Array.isArray(event)) {
+        return { ok: false, reason: "Calendar did not provide an exact event preview." };
+      }
+      return {
+        ok: true,
+        preview: {
+          title: "Create Calendar event",
+          account: calendarId,
+          args: event as Record<string, unknown>,
+          impact: "Adds an event to the primary Google Calendar.",
+          reversible: true,
+        },
+        resolvedArgs: { calendarId, event },
       };
     }
 

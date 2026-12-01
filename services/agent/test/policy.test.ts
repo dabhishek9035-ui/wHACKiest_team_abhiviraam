@@ -292,3 +292,53 @@ test("Fail-closed classification denies missing manifest or unknown risk class",
   );
   assert.equal(badUrl.inScope, false);
 });
+
+test("Calendar creation binds approval to the exact event and account", async t => {
+  const { calendarEvent, approvedCalendarInsert } = await import("../../../mcp/gmail/src/calendar-events.js");
+  const previousSecret = process.env.PENGU_APPROVAL_SECRET;
+  process.env.PENGU_APPROVAL_SECRET = TEST_SECRET;
+  t.after(() => {
+    if (previousSecret === undefined) delete process.env.PENGU_APPROVAL_SECRET;
+    else process.env.PENGU_APPROVAL_SECRET = previousSecret;
+  });
+  const manifestEntry: ToolManifestEntry = {
+    name: "calendar_create_event", description: "Create a personal Calendar event",
+    riskClass: "CONSEQUENTIAL", scope: "calendar:create", sideEffect: true, idempotent: false,
+    reversible: true, requiresApprovalToken: true, previewTool: "calendar_preview_event",
+  };
+  const args = { title: "Project review", start: "2026-12-02T15:00:00+05:30", end: "2026-12-02T16:00:00+05:30" };
+  const calendarId = "primary@example.invalid";
+  const event = calendarEvent(args);
+  assert.throws(() => calendarEvent({ ...args, end: args.start }));
+  assert.deepEqual(calendarEvent({ title: "Review", start: "2026-12-02", end: "2026-12-03" }).end, { date: "2026-12-03" });
+  let target = calendarId;
+  const gate = new PolicyApprovalGate({
+    approvalSecret: TEST_SECRET,
+    scopeConfig: { ...SCOPE_CONFIG, grantedScopes: ["calendar:create"] },
+    permissionMode: () => "full",
+    invokePreview: async () => ({ calendarId: target, event }),
+  });
+  const input = { taskId: "calendar-task", stepId: "create", server: "calendar", tool: manifestEntry.name, args, manifestEntry };
+  const stale = await gate.evaluate(input);
+  assert.equal(stale.outcome, "require_approval");
+  target = "other@example.invalid";
+  assert.equal((await gate.resolveDecision(stale.approvalId, "approve")).approved, false);
+  target = calendarId;
+  const pending = await gate.evaluate(input);
+  assert.equal(pending.outcome, "require_approval");
+  assert.deepEqual(pending.preview.args, event);
+  const approved = await gate.resolveDecision(pending.approvalId, "approve");
+  assert.ok(approved.token);
+  const token = { ...approved.token.payload, mac: approved.token.signature };
+  const calls: unknown[] = [];
+  const api = { events: { insert: async (params: unknown) => {
+    calls.push(params);
+    return { data: { id: "google-event-id" } };
+  } } } as Parameters<typeof approvedCalendarInsert>[0];
+  await assert.rejects(approvedCalendarInsert(api, calendarId, event, undefined), /exact-action/);
+  await assert.rejects(approvedCalendarInsert(api, calendarId, { ...event, summary: "Changed" }, token), /exact-action/);
+  await assert.rejects(approvedCalendarInsert(api, "other@example.invalid", event, token), /exact-action/);
+  assert.equal(calls.length, 0);
+  assert.equal((await approvedCalendarInsert(api, calendarId, event, token)).eventId, "google-event-id");
+  assert.deepEqual(calls, [{ calendarId, requestBody: { ...event, id: (calls[0] as { requestBody: { id: string } }).requestBody.id }, fields: "id,htmlLink" }]);
+});

@@ -26,6 +26,8 @@ export function summarizeToolProposal(
   args: Record<string, unknown>
 ): string {
   switch (tool) {
+    case "calendar_create_event":
+      return `Create Calendar event "${String(args.title ?? "")}"`;
     case "gmail_search_threads":
       return `Search Gmail threads for "${String(args.query ?? "")}"`;
     case "gmail_read_thread":

@@ -19,6 +19,11 @@ export const GMAIL_SCOPES = [
   'https://www.googleapis.com/auth/gmail.readonly',
   'https://www.googleapis.com/auth/gmail.compose'
 ];
+export const CALENDAR_SCOPES = [
+  'https://www.googleapis.com/auth/calendar.events.owned',
+  'https://www.googleapis.com/auth/calendar.calendars.readonly',
+];
+
 function credentials() {
   const clientId = process.env.GOOGLE_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
@@ -50,7 +55,7 @@ export async function connectGoogle(service: Service): Promise<void> {
     const redirectUri = `http://127.0.0.1:${address.port}/oauth2callback`;
     const client = new OAuth2Client(clientId, clientSecret, redirectUri);
     const { codeVerifier, codeChallenge } = await client.generateCodeVerifierAsync();
-    const scope = service === 'Calendar' ? ['https://www.googleapis.com/auth/calendar.events.readonly'] : GMAIL_SCOPES;
+    const scope = service === 'Calendar' ? CALENDAR_SCOPES : GMAIL_SCOPES;
     const authUrl = client.generateAuthUrl({
       access_type: 'offline', prompt: 'consent select_account', scope, state,
       code_challenge: codeChallenge, code_challenge_method: CodeChallengeMethod.S256,

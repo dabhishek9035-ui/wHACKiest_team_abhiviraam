@@ -251,6 +251,7 @@ async function startServices(
     grantedScopes: [
       "gmail:read",
       "calendar:read",
+      "calendar:create",
       "gmail:compose",
       "gmail:send",
       "fs:approved_roots",
@@ -301,9 +302,12 @@ async function startServices(
   const runtime = new AgentRuntimeLoop({
     glm: { complete(messages, tools) {
       const current = settings.current;
+      const now = new Date();
+      const timeContext = " Current date and time: " + now.toISOString() + ". System time zone: " +
+        Intl.DateTimeFormat().resolvedOptions().timeZone + ".";
       const localized = messages.map(m => m.role === "system"
         ? { ...m, content: m.content + "\nRespond in the interaction language " + settings.current.language + ". Current permission mode: " + settings.current.permissionMode +
-            ". For clear user requests, propose the tool directly. The local gate shows any required approval dialog. Ask for missing information when necessary." } : m);
+            ". For clear user requests, propose the tool directly. The local gate shows any required approval dialog. Ask for missing information when necessary." + timeContext } : m);
       if (current.modelProvider === "ollama") {
         return completeWithOllama(current.ollamaModel, localized, tools);
       }

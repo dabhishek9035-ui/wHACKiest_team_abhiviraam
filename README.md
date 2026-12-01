@@ -92,11 +92,13 @@ Import-PenguEnv
 
 The current OAuth request uses Gmail read-only and compose scopes. If Google displays `403 access_denied`, verify that the OAuth client ID belongs to the project whose Test users list you edited, and that the browser is signed into the listed account. A Google Workspace administrator can also block an app. The OAuth token is protected with Windows DPAPI and stored outside the repository at `%LOCALAPPDATA%\Pengu\gmail-token.dpapi`.
 
-## Connect Google Calendar (read-only)
+## Connect Google Calendar
 
 Enable the Google Calendar API in the Cloud project that owns your Google OAuth desktop client. Load the agent environment, start Pengu, then open Workspace → Settings → Connect Calendar. Choose the Google account and finish consent in your browser. Ask “What are my next five calendar events?”
 
-Gmail and Calendar each have a Connect or Disconnect control in Workspace → Settings. Disconnect removes that workspace’s saved credential. To revoke Google’s grant, use the connections page in your Google Account. Calendar uses a separate Windows DPAPI-protected credential.
+Gmail and Calendar each have a Connect or Disconnect control in Workspace → Settings. Disconnect removes that workspace’s saved credential. To revoke Google’s grant, use the connections page in your Google Account. Calendar uses a separate Windows DPAPI-protected credential. If you previously connected Calendar for read-only access, disconnect it and reconnect to grant event creation access.
+
+Ask Pengu to add an event with a title, start, end and time zone, then review the preview and select **Approve exact action**. All-day events use dates. This tool creates personal events on the primary calendar.
 
 ## Build and run the full app
 
