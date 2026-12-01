@@ -148,6 +148,8 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .chat-panel, .timeline, .history-list, .pending-list { display: flex; flex-direction: column; gap: 8px; }
 .connection { margin: 0; color: #b7c7dc; font-size: 12px; }
 .chat-log { min-height: 100px; max-height: min(260px, 40vh); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; display: flex; flex-direction: column; gap: 8px; }
+.quick-friend-chat { display: flex; flex-direction: column; gap: 5px; min-height: 0; }
+.quick-friend-chat .chat-log { min-height: 0; max-height: 160px; }
 .chat-event, .timeline-item, .task-card { padding: 9px; border-radius: 9px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.1); }
 .chat-event p, .timeline-item p, .task-card p { margin: 4px 0; overflow-wrap: anywhere; }
 .request-form { display: flex; flex-direction: column; gap: 6px; }
