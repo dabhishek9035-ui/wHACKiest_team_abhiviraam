@@ -207,7 +207,7 @@ Pengu — persistent, customizable AI desktop companion connecting everyday apps
 
 ### Languages and frameworks
 
-TypeScript, TypeScript/React, JavaScript, HTML, Rust, CSS, SQL, Node.js, React, Tauri, Vite, Model Context Protocol
+TypeScript, TypeScript/React, JavaScript/React, JavaScript, HTML, CSS, Rust, Node.js, React, Tauri, Vite, Model Context Protocol
 
 ### Features and architecture
 
@@ -224,6 +224,9 @@ pnpm install
 - `pnpm --filter @pengu/desktop run dev` — `vite`
 - `pnpm --filter @pengu/desktop run build` — `tsc -p tsconfig.json --noEmit && vite build`
 - `pnpm --filter @pengu/desktop run test` — `vitest run`
+- `pnpm --filter @pengu/web run dev` — `vite`
+- `pnpm --filter @pengu/web run build` — `vite build`
+- `pnpm --filter @pengu/web run preview` — `vite preview`
 - `pnpm --filter @pengu/gmail-mcp run build` — `tsc -p tsconfig.json`
 - `pnpm --filter @pengu/gmail-mcp run typecheck` — `tsc -p tsconfig.json --noEmit`
 - `pnpm --filter @pengu/gmail-mcp run test` — `node --test --import tsx test/security.test.ts`
@@ -234,9 +237,6 @@ pnpm install
 - `pnpm --filter @pengu/mcp-peer run typecheck` — `tsc -p . --noEmit`
 - `pnpm --filter @pengu/mcp-peer run build` — `tsc -p .`
 - `pnpm --filter @pengu/mcp-peer run test` — `node --import tsx --test test/*.test.ts`
-- `pnpm --filter @pengu/mcp-peer run check:two-process` — `tsx scripts/two-process-check.ts`
-- `pnpm --filter @pengu/mcp-peer run check:venue` — `tsx scripts/venue-check.ts`
-- `pnpm --filter @pengu/mcp-peer run cli` — `tsx scripts/peer-cli.ts`
 
 ### Configuration
 
