@@ -8,6 +8,7 @@ import type { McpToolRegistry } from "./mcp/registry.js";
 const services = {
   gmail: { label: "Gmail", entry: "auth-cli.js" },
   calendar: { label: "Calendar", entry: "calendar-auth-cli.js" },
+  drive: { label: "Drive", entry: "drive-auth-cli.js" },
 } as const;
 
 type Status = GoogleAuthStatusServerEvent["status"];

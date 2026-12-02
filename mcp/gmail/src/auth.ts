@@ -8,7 +8,7 @@ import { homedir } from 'node:os';
 import { URL } from 'node:url';
 
 const DEFAULT_TOKEN_DIR = join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), 'Pengu');
-type Service = 'Gmail' | 'Calendar';
+type Service = 'Gmail' | 'Calendar' | 'Drive';
 function credentialDir() {
   const directory = process.env.PENGU_GOOGLE_CREDENTIAL_DIR;
   if (process.env.PENGU_CAPSULE && !directory) throw new Error("Use desktop Settings to authorize a capsule.");
@@ -55,7 +55,7 @@ export async function connectGoogle(service: Service): Promise<void> {
     const redirectUri = `http://127.0.0.1:${address.port}/oauth2callback`;
     const client = new OAuth2Client(clientId, clientSecret, redirectUri);
     const { codeVerifier, codeChallenge } = await client.generateCodeVerifierAsync();
-    const scope = service === 'Calendar' ? CALENDAR_SCOPES : GMAIL_SCOPES;
+    const scope = { Gmail: GMAIL_SCOPES, Calendar: CALENDAR_SCOPES, Drive: ['https://www.googleapis.com/auth/drive.readonly'] }[service];
     const authUrl = client.generateAuthUrl({
       access_type: 'offline', prompt: 'consent select_account', scope, state,
       code_challenge: codeChallenge, code_challenge_method: CodeChallengeMethod.S256,

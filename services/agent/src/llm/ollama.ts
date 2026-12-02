@@ -75,6 +75,7 @@ export async function completeWithOllama(
 
   const request = messages.findLast(message => message.role === "user")?.content ?? "";
   const domains = [
+    [/\bdrive\b/i, "drive_"],
     [/\b(?:gmail|e-?mails?|mails?|inbox)\b/i, "gmail_"],
     [/\b(?:calendar|calender|agenda)\b/i, "calendar_"],
     [/\b(?:chrome|web search|browser|tabs?)\b|https?:\/\//i, "browser_"],
@@ -193,7 +194,7 @@ export async function completeWithOllama(
     // Ordinary text replies are not JSON.
   }
   if (!/^(?:how|explain|document|give me (?:an? )?example)/i.test(textRequest) &&
-      /\{\s*"name"\s*:\s*"(?:calendar|gmail|fs|shell|browser|app)_\w+"\s*,\s*"arguments"\s*:/.test(text)) {
+      /\{\s*"name"\s*:\s*"(?:calendar|gmail|drive|fs|shell|browser|app)_\w+"\s*,\s*"arguments"\s*:/.test(text)) {
     throw new Error("The local model described a tool command without running it. Try rephrasing the request.");
   }
   return result;

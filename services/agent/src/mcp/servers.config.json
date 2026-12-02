@@ -15,6 +15,13 @@
       "enabled": true
     },
     {
+      "id": "drive",
+      "command": "node",
+      "args": ["../../../../mcp/gmail/dist/drive-server.js"],
+      "manifestPath": "../../../../mcp/gmail/drive-manifest.json",
+      "enabled": true
+    },
+    {
       "id": "local",
       "command": "node",
       "args": ["../../../../mcp/local/dist/server.js"],

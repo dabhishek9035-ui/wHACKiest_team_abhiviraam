@@ -143,6 +143,38 @@ fn reset_avatar(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn choose_read_folder() -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        tauri::async_runtime::spawn_blocking(|| {
+            let system = std::env::var_os("SystemRoot").ok_or("Windows directory unavailable")?;
+            let output = std::process::Command::new(PathBuf::from(system).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"))
+                .creation_flags(0x08000000)
+                .args(["-NoProfile", "-STA", "-Command", r#"
+                    $ErrorActionPreference = 'Stop'
+                    Add-Type -AssemblyName System.Windows.Forms
+                    $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+                    $dialog.Description = 'Choose a folder Pengu can read'
+                    $dialog.ShowNewFolderButton = $false
+                    $owner = New-Object System.Windows.Forms.Form
+                    $owner.TopMost = $true
+                    try {
+                        if ($dialog.ShowDialog($owner) -eq 'OK') {
+                            [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+                            [Console]::Write($dialog.SelectedPath)
+                        }
+                    } finally { $dialog.Dispose(); $owner.Dispose() }
+                "#]).output().map_err(|e| e.to_string())?;
+            if !output.status.success() { return Err("Folder picker failed".to_string()); }
+            String::from_utf8(output.stdout).map_err(|e| e.to_string())
+        }).await.map_err(|e| e.to_string())?
+    }
+    #[cfg(not(windows))]
+    Err("Paste the full folder path.".to_string())
+}
+
+#[tauri::command]
 fn get_ws_token() -> Result<String, String> {
     let token = std::env::var("PENGU_WS_TOKEN").map_err(|_| "The local agent token is not configured.".to_string())?;
     let capsule = std::env::var("PENGU_CAPSULE").unwrap_or_default();
@@ -157,7 +189,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![load_avatar, save_avatar, reset_avatar, get_ws_token])
+        .invoke_handler(tauri::generate_handler![load_avatar, save_avatar, reset_avatar, get_ws_token, choose_read_folder])
         .run(tauri::generate_context!())
         .expect("error while running Pengu");
 }

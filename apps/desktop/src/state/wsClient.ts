@@ -75,7 +75,7 @@ export async function createAgentTransport(
         return;
       }
       if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(event));
-      else if (event.type === "settings.update") onEvent({ type: "error", code: "SETTINGS_ERROR", message: "Disconnected. Reconnect to change settings." });
+      else if (event.type === "settings.update") onEvent({ type: "error", code: "SETTINGS_ERROR", requestId: event.requestId, message: "Disconnected. Reconnect to change settings." });
       else if (backlog.length < 50) backlog.push(event);
     },
     close() { stopped = true; window.clearTimeout(peerListTimer); window.clearTimeout(retryTimer); socket?.close(); },

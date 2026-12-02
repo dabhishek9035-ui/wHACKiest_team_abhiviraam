@@ -109,7 +109,7 @@ export class McpToolRegistry {
     // One broken server must not take the others down with it.
     const failures: string[] = [];
     for (const server of parsed.servers) {
-      if (server.enabled === false || (capsuleFolder && !["local", "gmail", "calendar"].includes(server.id))) continue;
+      if (server.enabled === false || (capsuleFolder && !["local", "gmail", "calendar", "drive"].includes(server.id))) continue;
       try {
         const manifestAbs = path.resolve(baseDir, server.manifestPath);
         const manifestRaw = await readFile(manifestAbs, "utf8");

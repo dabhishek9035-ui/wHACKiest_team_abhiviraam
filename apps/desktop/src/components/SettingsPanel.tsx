@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { GoogleConnection } from "./GmailConnectButton";
 import type { ServerEvent } from "../state/wsClient";
 
@@ -21,6 +22,7 @@ export function SettingsPanel({ events, send, status }: Props) {
     {Boolean(snapshot.capsule) && <p>Context capsule · {String(snapshot.capsule)}</p>}
     <GoogleConnection service="gmail" events={events} send={send} manage />
     <GoogleConnection service="calendar" events={events} send={send} manage />
+    <GoogleConnection service="drive" events={events} send={send} manage />
     <label>Chat provider<select value={settings.modelProvider ?? "sarvam"} onChange={e => change({ modelProvider: e.target.value })}>
       <option value="sarvam">Sarvam AI · GLM 5.3</option>
       <option value="ollama">Ollama · Local</option>
@@ -30,11 +32,7 @@ export function SettingsPanel({ events, send, status }: Props) {
       <p>Choose local folders Pengu can read with PowerShell, including their subfolders.</p>
       {(settings.readFolders ?? []).map(folder => <div className="folder-entry" key={folder}><span>{folder}</span> <button type="button" onClick={() =>
         send({ type: "settings.update", patch: { readFolders: settings.readFolders?.filter(path => path !== folder) } })}>Remove</button></div>)}
-      <form onSubmit={event => {
-        event.preventDefault();
-        const folder = String(new FormData(event.currentTarget).get("folder") ?? "").trim();
-        if (folder) send({ type: "settings.update", patch: { readFolders: [...(settings.readFolders ?? []), folder] } });
-      }}><label>Local folder path<input name="folder" required placeholder="C:\Projects" /></label><button>Add folder</button></form>
+      <AddFolder folders={settings.readFolders ?? []} feedback={feedback} send={send}/>
       {settings.readFolders === undefined && <button onClick={() => send({ type: "settings.update", patch: { readFolders: [] } })}>Disable default folder access</button>}
     </fieldset>}
     <label>Permission mode<select value={settings.permissionMode} onChange={e => change({ permissionMode: e.target.value })}>
@@ -54,6 +52,59 @@ export function SettingsPanel({ events, send, status }: Props) {
     <p>Privacy Mode allows typed Ollama chat and approved file tools. Browser, Google services, app launch, shell commands, and voice are unavailable.</p>
     {feedback?.code === "SETTINGS_ERROR" && <p role="alert">{String(feedback.message)}</p>}
   </div>;
+}
+
+function AddFolder({ folders, feedback, send }: Pick<Props, "send"> & { folders: string[]; feedback?: ServerEvent }) {
+  const [path, setPath] = useState("");
+  const [notice, setNotice] = useState("");
+  const [choosing, setChoosing] = useState(false);
+  const [request, setRequest] = useState<string>();
+  useEffect(() => {
+    if (!request) return;
+    if (feedback?.requestId === request) {
+      if (feedback.code === "SETTINGS_ERROR") {
+        setNotice(String(feedback.message));
+      } else {
+        setNotice("Folder access updated.");
+        setPath("");
+      }
+      setRequest(undefined);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setRequest(undefined);
+      setNotice("Pengu did not confirm the folder. Restart the updated agent and try again.");
+    }, 10000);
+    return () => window.clearTimeout(timer);
+  }, [request, feedback]);
+
+  async function add() {
+    let folder = path.trim().replace(/^"(.*)"$/, "$1");
+    if (!folder && isTauri()) {
+      setChoosing(true);
+      try { folder = await invoke<string>("choose_read_folder"); }
+      catch { setNotice("Could not open the folder picker. Paste the full folder path here."); return; }
+      finally { setChoosing(false); }
+      if (!folder) return;
+      setPath(folder);
+    }
+    if (!folder) { setNotice("Enter the full folder path."); return; }
+    if (folders.some(value => value.toLowerCase() === folder.toLowerCase())) {
+      setNotice("Pengu already has access to this folder."); return;
+    }
+    setNotice("Saving folder…");
+    const requestId = crypto.randomUUID();
+    setRequest(requestId);
+    send({ type: "settings.update", requestId, patch: { readFolders: [...folders, folder] } });
+  }
+  return <>
+    <form onSubmit={event => { event.preventDefault(); void add(); }}>
+      <label>Local folder path<input name="folder" value={path} disabled={choosing || !!request}
+        onChange={event => { setPath(event.target.value); setNotice(""); }} placeholder="C:\Projects" /></label>
+      <button type="submit" disabled={choosing || !!request}>Add folder</button>
+    </form>
+    {notice && <p role="status">{notice}</p>}
+  </>;
 }
 
 function OllamaModelPicker({ events, send, selected }: Pick<Props, "events" | "send"> & { selected?: string }) {

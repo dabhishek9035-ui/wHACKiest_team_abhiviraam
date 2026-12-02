@@ -11,7 +11,7 @@ test("named capsules isolate files, task memory and desktop connections across r
   const token = "capsule-integration-test-token";
   const env = { LOCALAPPDATA: base, XDG_DATA_HOME: base, PENGU_CAPSULE: "college",
     PENGU_DB_PATH: path.join(base, "shared.db"), PENGU_WS_TOKEN: token,
-    PENGU_APPROVAL_SECRET: "capsule-integration-secret", GOOGLE_CLIENT_ID: "fixture", GOOGLE_CLIENT_SECRET: "fixture" };
+    PENGU_APPROVAL_SECRET: "capsule-integration-secret-for-testing", GOOGLE_CLIENT_ID: "fixture", GOOGLE_CLIENT_SECRET: "fixture" };
   for (const [key, value] of Object.entries(env)) {
     const previous = process.env[key];
     process.env[key] = value;
@@ -33,6 +33,8 @@ test("named capsules isolate files, task memory and desktop connections across r
       ["fs_create_folder", "fs_list_dir", "fs_read_file"]);
     assert.ok(work.registry.getTool("calendar_list_events"));
     assert.ok(work.registry.getTool("gmail_search_threads"));
+    assert.ok(work.registry.getTool("drive_search_files"));
+    assert.ok(work.registry.getTool("drive_read_file"));
     assert.equal((await work.registry.invokeTool("fs_read_file", { path: file })).ok, false);
     assert.equal(await work.store.getTask("college-task"), null);
     assert.deepEqual(await work.store.listRecentTasks(10), []);
@@ -42,7 +44,7 @@ test("named capsules isolate files, task memory and desktop connections across r
     const ws = new WebSocket(url + ":work");
     await once(ws, "open", { signal: AbortSignal.timeout(4000) });
     try {
-      for (const service of ["gmail", "calendar"]) {
+      for (const service of ["gmail", "calendar", "drive"]) {
         for (const type of ["google.auth.status.request", "google.auth.disconnect"]) {
           const reply = once(ws, "message", { signal: AbortSignal.timeout(4000) });
           ws.send(JSON.stringify({ type, service }));

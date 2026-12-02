@@ -113,7 +113,7 @@ export interface GmailAuthStartClientEvent {
   type: "gmail.auth.start";
 }
 
-export type GoogleService = "gmail" | "calendar";
+export type GoogleService = "gmail" | "calendar" | "drive";
 
 export interface GoogleAuthClientEvent {
   type: "google.auth.status.request" | "google.auth.start" | "google.auth.disconnect";
@@ -133,7 +133,7 @@ export interface DesktopSettings {
 export type ClientMessage =
   | { type: "settings.request" }
   | { type: "ollama.models.request" }
-  | { type: "settings.update"; patch: Partial<DesktopSettings> }
+  | { type: "settings.update"; patch: Partial<DesktopSettings>; requestId?: string }
   | UserMessageClientEvent
   | ApprovalDecisionClientEvent
   | TaskListRequestClientEvent
@@ -240,7 +240,7 @@ export interface ErrorServerEvent {
 }
 
 export type ServerEvent =
-  | { type: "settings.state"; capsule?: string; settings: DesktopSettings; profiles: string[]; languages: Record<string, string> }
+  | { type: "settings.state"; requestId?: string; capsule?: string; settings: DesktopSettings; profiles: string[]; languages: Record<string, string> }
   | { type: "ollama.models"; models: { name: string; tools: boolean }[]; error?: string }
   | TaskCreatedServerEvent
   | TaskStepServerEvent

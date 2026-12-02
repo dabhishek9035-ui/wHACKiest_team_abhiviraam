@@ -275,6 +275,7 @@ async function startServices(
     grantedScopes: [
       "gmail:read",
       "calendar:read",
+      "drive:read",
       "gmail:compose",
       "gmail:send",
       "fs:approved_roots",

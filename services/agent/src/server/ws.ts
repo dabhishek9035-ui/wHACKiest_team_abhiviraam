@@ -293,7 +293,7 @@ export class AgentWsServer {
           if (!this.settings) throw new Error("Settings unavailable.");
           if (this.activeRequests) throw new Error("An operation is in progress. Try changing settings when it finishes.");
           this.settings.update(msg.patch);
-          this.broadcast(this.settings.snapshot());
+          this.broadcast({ ...this.settings.snapshot(), requestId: msg.requestId });
           // Privacy Mode switches Pengu friends on or off.
           if (this.peers) await this.peers.refreshFriends(true);
           break;
@@ -332,7 +332,7 @@ export class AgentWsServer {
         case "google.auth.status.request":
         case "google.auth.start":
         case "google.auth.disconnect": {
-          if (msg.service !== "gmail" && msg.service !== "calendar") throw new Error("Unknown Google service.");
+          if (msg.service !== "gmail" && msg.service !== "calendar" && msg.service !== "drive") throw new Error("Unknown Google service.");
           if (!this.googleAuth) throw new Error("Google authorization is unavailable.");
           if (msg.type !== "google.auth.status.request" &&
               (this.activeRequests || (msg.type === "google.auth.start" && this.settings?.current.privacy))) {
@@ -481,7 +481,7 @@ export class AgentWsServer {
     } catch (err) {
       this.sendTo(client, {
         type: "error",
-        requestId: msg?.type === "tts.request" ? msg.requestId : undefined,
+        requestId: msg?.type === "tts.request" || msg?.type === "settings.update" ? msg.requestId : undefined,
         code: msg?.type === "settings.update" ? "SETTINGS_ERROR"
           : err instanceof PeerUserError || String(msg?.type).startsWith("peer.") ? "PEER_ERROR" : "INTERNAL_ERROR",
         message: err instanceof Error ? err.message : String(err),

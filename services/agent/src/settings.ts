@@ -36,7 +36,10 @@ export class AgentSettings {
     if (Object.hasOwn(patch, "readFolders")) {
       if (this.capsule || !Array.isArray(patch.readFolders) || patch.readFolders.length > 64) throw new Error("Invalid folder selection.");
       patch = { ...patch, readFolders: [...new Set(patch.readFolders.map(folder => {
-        if (typeof folder !== "string" || !/^[a-z]:[\\/]/i.test(folder) || !statSync(folder).isDirectory()) throw new Error("Enter an existing local folder path.");
+        if (typeof folder !== "string") throw new Error("Enter an existing local folder path.");
+        if (this.value.readFolders?.includes(folder)) return folder;
+        folder = folder.trim().replace(/^"(.*)"$/, "$1");
+        if (!/^[a-z]:[\\/]/i.test(folder) || !statSync(folder, { throwIfNoEntry: false })?.isDirectory()) throw new Error("Enter an existing local folder path.");
         return realpathSync.native(folder);
       }))] };
     }
@@ -48,7 +51,7 @@ export class AgentSettings {
     renameSync(temp, this.filename);
     this.value = next;
   }
-  snapshot(): ServerEvent {
+  snapshot(): Extract<ServerEvent, { type: "settings.state" }> {
     return { type: "settings.state", settings: this.value, capsule: this.capsule, profiles: this.profiles(),
       languages: Object.fromEntries(Object.entries(LANGUAGE_CAPABILITIES).map(([code, lang]) => [code, lang.label])) };
   }

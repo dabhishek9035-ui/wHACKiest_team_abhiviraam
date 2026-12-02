@@ -236,7 +236,10 @@ test("desktop settings control live agent approvals, scoped folder creation, lan
     const nested = path.join(shared, "nested");
     mkdirSync(nested, { recursive: true });
     writeFileSync(path.join(nested, "data [1].json"), "fixture contents");
-    await update({ readFolders: [shared] });
+    const savedFolders = await exchange({ type: "settings.update", requestId: "add-folder",
+      patch: { readFolders: ['"' + shared + '"'] } }, "settings.state");
+    assert.ok(savedFolders.type === "settings.state" && savedFolders.requestId === "add-folder");
+    assert.deepEqual(savedFolders.settings.readFolders, [shared]);
     const listing = await agent.registry.invokeTool("fs_list_dir", { path: nested });
     assert.ok(listing.ok && JSON.stringify(listing.data).includes("data [1].json"), JSON.stringify(listing.error));
     const read = await agent.registry.invokeTool("fs_read_file", { path: path.join(nested, "data [1].json") });
