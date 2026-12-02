@@ -71,7 +71,7 @@ Edit `.env` locally. Never commit it or paste its values into chat.
 | `PENGU_LOG_LEVEL` | Optional log level: `error`, `warn`, `info`, or `debug`. |
 | `PENGU_LOCAL_MCP_CONFIG` | Optional local MCP config directory. Relative paths resolve from the repository root. A blank value uses the bundled config. |
 
-The app does not automatically import `.env`. Load it into each PowerShell terminal that starts Pengu. This helper supports simple `KEY=value` lines and matching single or double quotes:
+Load the environment into each PowerShell terminal that starts Pengu. For cloud chat, the agent reads `SARVAM_API_KEY` from the repository's `.env` on each request and falls back to its process environment if that setting is absent. This helper supports simple `KEY=value` lines and matching single or double quotes:
 
 ```powershell
 function Import-PenguEnv {

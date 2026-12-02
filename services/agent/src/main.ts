@@ -5,7 +5,8 @@
 
 import path from "node:path";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { parseEnv } from "node:util";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type {
   ApprovalRecord,
@@ -167,10 +168,10 @@ export interface StartAgentOptions {
   voice?: VoiceService;
   scopeConfig?: ScopeConfig;
   port?: number;
+  sarvamEnvFile?: string;
 }
 
 export async function startAgent(options: StartAgentOptions = {}) {
-  const sarvamApiKey = process.env.SARVAM_API_KEY ?? "";
   const approvalSecret = process.env.PENGU_APPROVAL_SECRET ?? "";
   const wsAuthToken = resolveWsAuthToken(process.env.PENGU_WS_TOKEN);
 
@@ -205,7 +206,7 @@ export async function startAgent(options: StartAgentOptions = {}) {
   }
   const store = options.store ?? await openOwnedStore();
   try {
-    return await startServices(options, store, registry, sarvamApiKey, approvalSecret, wsAuthToken, closeOwnedStore, capsule);
+    return await startServices(options, store, registry, approvalSecret, wsAuthToken, closeOwnedStore, capsule);
   } catch (error) {
     try {
       await registry.closeAll();
@@ -218,7 +219,7 @@ export async function startAgent(options: StartAgentOptions = {}) {
 
 async function startServices(
   options: StartAgentOptions, store: StoreApi, registry: McpToolRegistry,
-  sarvamApiKey: string, approvalSecret: string, wsAuthToken: string, closeOwnedStore: () => void,
+  approvalSecret: string, wsAuthToken: string, closeOwnedStore: () => void,
   capsule?: { name: string; directory: string },
 ) {
 
@@ -275,6 +276,7 @@ async function startServices(
     grantedScopes: [
       "gmail:read",
       "calendar:read",
+      "calendar:create",
       "drive:read",
       "gmail:compose",
       "gmail:send",
@@ -322,7 +324,6 @@ async function startServices(
     },
   });
 
-  let glm: ReturnType<typeof createGlmClient> | undefined;
   const offlineTools = new Set(["fs_read_file", "fs_list_dir", "fs_create_folder"]);
   const toolAvailable = (name: string) => !settings.current.privacy ||
     (settings.current.modelProvider === "ollama" && registry.getTool(name)?.server === "local" &&
@@ -345,7 +346,11 @@ async function startServices(
         return completeWithOllama(current.ollamaModel, localized, tools, current.privacy);
       }
       settings.requireCloud();
-      glm ??= createGlmClient({ apiKey: sarvamApiKey });
+      let apiKey = process.env.SARVAM_API_KEY ?? "";
+      if (options.sarvamEnvFile && existsSync(options.sarvamEnvFile)) {
+        apiKey = parseEnv(readFileSync(options.sarvamEnvFile, "utf8")).SARVAM_API_KEY ?? apiKey;
+      }
+      const glm = createGlmClient({ apiKey });
       return glm.complete(localized, tools);
     } },
     toolAvailable,
@@ -451,7 +456,7 @@ if (
   process.argv[1] &&
   path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))
 ) {
-  void startAgent().catch((err) => {
+  void startAgent({ sarvamEnvFile: fileURLToPath(new URL("../../../.env", import.meta.url)) }).catch((err) => {
     console.error("[pengu-agent] Fatal startup error:", err instanceof Error ? err.message : err);
     process.exit(1);
   });

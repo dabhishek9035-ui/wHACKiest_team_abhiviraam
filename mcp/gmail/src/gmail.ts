@@ -49,6 +49,15 @@ export async function readThread(threadId: string) {
   });
   return { untrusted: true, content: { id: result.data.id, messages } };
 }
+export async function createNewDraft(to: string, subject: string, body: string) {
+  stubGuard();
+  const gmail = await api();
+  if (!gmail) throw new Error('Gmail API unavailable');
+  const raw = encode(mimeBody(to, subject, body));
+  const created = await gmail.users.drafts.create({ userId: 'me', requestBody: { message: { raw } } });
+  if (!created.data.id) throw new Error('Gmail did not return a draft ID. Check Drafts before retrying.');
+  return { draftId: created.data.id, to, subject };
+}
 export async function createReplyDraft(threadId: string, body: string, toOverride?: string) {
   stubGuard();
   if (!body.trim() || body.length > 100_000) throw new Error('body must contain 1–100000 characters');

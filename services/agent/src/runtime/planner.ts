@@ -34,6 +34,8 @@ export function summarizeToolProposal(
       return `Read Gmail thread ${String(args.threadId ?? "")}`;
     case "gmail_create_draft":
       return `Create reply draft in Gmail`;
+    case "gmail_compose_draft":
+      return `Create Gmail draft for ${String(args.to ?? "")}`;
     case "gmail_get_draft":
       return `Inspect Gmail draft ${String(args.draftId ?? "")} for approval preview`;
     case "gmail_send_draft":

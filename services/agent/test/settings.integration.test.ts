@@ -33,6 +33,8 @@ test("desktop settings control live agent approvals, scoped folder creation, lan
   const folder = path.join(dir, "reports");
   let proposal = { name: "fs_create_folder", arguments: JSON.stringify({ path: folder }) };
   let modelCalls = 0;
+  const sarvamEnvFile = path.join(dir, ".env");
+  let expectedChatKey = env.SARVAM_API_KEY;
   let ollamaCalls = 0;
   let remoteModel = false;
   let ollamaOffline = false;
@@ -76,6 +78,7 @@ test("desktop settings control live agent approvals, scoped folder creation, lan
       return Response.json({ choices: [{ message: { content: "Local reply." } }] });
     }
     const { messages } = JSON.parse(String(init.body));
+    assert.equal(new Headers(init.headers).get("api-subscription-key"), expectedChatKey);
     assert.match(messages[0].content, /hi-IN/);
     modelCalls++;
     const message = messages.at(-1).role === "tool" ? { content: "Finished." } :
@@ -83,7 +86,7 @@ test("desktop settings control live agent approvals, scoped folder creation, lan
     return Response.json({ choices: [{ message }] });
   });
   const voiceCalls: string[] = [];
-  const agent = await startAgent({ port: 0, voice: {
+  const agent = await startAgent({ port: 0, sarvamEnvFile, voice: {
     async transcribe(input) { voiceCalls.push(input.languageHint!); return { text: "demo", language: input.languageHint! }; },
     async synthesize(input) { voiceCalls.push(input.language); return { unsupported: true, reason: "test" }; },
   } });
@@ -118,6 +121,8 @@ test("desktop settings control live agent approvals, scoped folder creation, lan
     ollamaOffline = false;
     await update({ permissionMode: "manual", language: "hi-IN", browserProfile: "Profile 2" });
     const approval = await ask("approval.requested");
+    expectedChatKey = "rotated-fixture-key";
+    writeFileSync(sarvamEnvFile, "SARVAM_API_KEY=" + expectedChatKey);
     assert.ok(approval.type === "approval.requested");
     assert.deepEqual(approval.preview.args, { path: folder });
     assert.equal(existsSync(folder), false);
