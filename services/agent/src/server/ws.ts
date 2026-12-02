@@ -11,12 +11,14 @@ import {
   type ClientMessage,
   type GoogleAuthClientEvent,
   type GoogleAuthStatusServerEvent,
+  type MetricsSnapshot,
   type ServerEvent,
   type StoreApi,
   type VoiceService,
 } from "@pengu/contracts";
 import type { AgentRuntimeLoop } from "../runtime/loop.js";
 import { listOllamaModels } from "../llm/ollama.js";
+import { MetricsCollector, renderDashboardHtml } from "./metrics.js";
 import { PeerUserError, type PeerHub } from "../peer/hub.js";
 import { extractTokenFromRequest, verifyWsAuthToken } from "./auth.js";
 
@@ -88,6 +90,11 @@ export class AgentWsServer {
   private readonly peers?: PeerHub;
   private readonly server: Server;
   private readonly clients = new Set<WsClient>();
+  readonly metrics = new MetricsCollector();
+  private readonly sseClients = new Set<http.ServerResponse>();
+  private sseTimer?: ReturnType<typeof setInterval>;
+  private emittedErrorSeq = 0;
+  private lastErrorDetail?: string;
 
   constructor(options: AgentWsServerOptions) {
     // Bind exclusively to loopback 127.0.0.1 for local-only security.
@@ -103,12 +110,55 @@ export class AgentWsServer {
     this.startGmailAuth = options.startGmailAuth;
     this.peers = options.peers;
 
-    this.server = http.createServer((_req, res) => {
-      res.writeHead(426, { "Content-Type": "text/plain" });
-      res.end("Upgrade Required: connect via WebSocket.");
-    });
+    this.server = http.createServer((req, res) => this.handleHttp(req, res));
 
     this.server.on("upgrade", (req, socket) => this.handleUpgrade(req, socket));
+    this.metrics.subscribe((snap) => this.pushSse(snap));
+  }
+
+  /** Observability endpoints. Loopback-only like the rest of the server; read-only, no secrets. */
+  private handleHttp(req: IncomingMessage, res: http.ServerResponse): void {
+    const url = (req.url ?? "/").split("?")[0];
+    if (req.method === "GET" && (url === "/" || url === "/dashboard")) {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(renderDashboardHtml());
+    } else if (req.method === "GET" && url === "/metrics") {
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(JSON.stringify(this.metrics.snapshot()));
+    } else if (req.method === "GET" && url === "/metrics/stream") {
+      res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
+      res.write(`data: ${JSON.stringify(this.metrics.snapshot())}\n\n`);
+      this.sseClients.add(res);
+      // Tick so the sliding one-minute counters decay even when traffic stops.
+      this.sseTimer ??= setInterval(() => this.pushSse(this.metrics.snapshot()), 2000).unref();
+      req.on("close", () => {
+        this.sseClients.delete(res);
+        if (!this.sseClients.size && this.sseTimer) { clearInterval(this.sseTimer); this.sseTimer = undefined; }
+      });
+    } else {
+      res.writeHead(426, { "Content-Type": "text/plain" });
+      res.end("Upgrade Required: connect via WebSocket.");
+    }
+  }
+
+  private pushSse(snap: MetricsSnapshot): void {
+    const frame = `data: ${JSON.stringify(snap)}\n\n`;
+    for (const res of this.sseClients) res.write(frame);
+  }
+
+  private noteOutgoingEvent(event: ServerEvent): void {
+    if (event.type === "error") {
+      this.emittedErrorSeq++;
+      this.lastErrorDetail = event.code;
+    } else if (event.type === "task.finished" && event.status === "failed") {
+      this.emittedErrorSeq++;
+      this.lastErrorDetail = "task.failed";
+    }
+  }
+
+  private dropClient(client: WsClient): void {
+    this.clients.delete(client);
+    this.metrics.setActiveUsers(this.clients.size);
   }
 
   async start(): Promise<{ host: string; port: number }> {
@@ -134,10 +184,15 @@ export class AgentWsServer {
       }
     }
     this.clients.clear();
+    if (this.sseTimer) clearInterval(this.sseTimer);
+    this.sseTimer = undefined;
+    for (const res of this.sseClients) res.end();
+    this.sseClients.clear();
     await new Promise<void>((resolve) => this.server.close(() => resolve()));
   }
 
   broadcast(event: ServerEvent): void {
+    this.noteOutgoingEvent(event);
     const frame = encodeTextFrame(JSON.stringify(event));
     for (const client of this.clients) {
       if (!client.socket.destroyed) {
@@ -152,6 +207,7 @@ export class AgentWsServer {
   }
 
   private sendTo(client: WsClient, event: ServerEvent): void {
+    this.noteOutgoingEvent(event);
     if (!client.socket.destroyed) {
       client.socket.write(encodeTextFrame(JSON.stringify(event)));
     }
@@ -160,6 +216,7 @@ export class AgentWsServer {
   private handleUpgrade(req: IncomingMessage, socket: Duplex): void {
     const provided = extractTokenFromRequest(req);
     if (!verifyWsAuthToken(provided, this.authToken)) {
+      this.metrics.recordRequest({ action: "ws.auth", latencyMs: 0, ok: false, detail: "UNAUTHORIZED" });
       socket.write(
         "HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
       );
@@ -192,10 +249,11 @@ export class AgentWsServer {
 
     const client: WsClient = { socket, buffer: Buffer.alloc(0) };
     this.clients.add(client);
+    this.metrics.setActiveUsers(this.clients.size);
 
     socket.on("data", (chunk: Buffer) => this.onData(client, chunk));
-    socket.on("close", () => this.clients.delete(client));
-    socket.on("error", () => this.clients.delete(client));
+    socket.on("close", () => this.dropClient(client));
+    socket.on("error", () => this.dropClient(client));
   }
 
   private onData(client: WsClient, chunk: Buffer): void {
@@ -241,7 +299,7 @@ export class AgentWsServer {
         // Close frame
         client.socket.write(encodeControlFrame(0x8));
         client.socket.end();
-        this.clients.delete(client);
+        this.dropClient(client);
         return;
       }
       if (opcode === 0x9) {
@@ -257,6 +315,8 @@ export class AgentWsServer {
   }
 
   async dispatchMessage(client: WsClient, rawText: string): Promise<void> {
+    const startedAt = performance.now();
+    const round1 = (ms: number) => Math.round(ms * 10) / 10;
     let msg: ClientMessage;
     try {
       msg = JSON.parse(rawText) as ClientMessage;
@@ -266,11 +326,20 @@ export class AgentWsServer {
         code: "INVALID_JSON",
         message: "WebSocket message must be valid JSON.",
       });
+      this.metrics.recordRequest({ action: "invalid_json", latencyMs: round1(performance.now() - startedAt), ok: false, detail: "INVALID_JSON" });
+      return;
+    }
+    // Dashboard polling is not application traffic: answer without counting it.
+    if (msg?.type === "metrics.request") {
+      this.sendTo(client, { type: "metrics.state", snapshot: this.metrics.snapshot() });
       return;
     }
 
+    const errorsBefore = this.emittedErrorSeq;
+    let threw = false;
+    let errDetail: string | undefined;
     const active = ["user.message", "approval.decision", "task.resume", "voice.audio", "tts.request"].includes(msg?.type);
-    if (active) this.activeRequests++;
+    if (active) { this.activeRequests++; this.metrics.setInFlight(this.activeRequests); }
     try {
       const localChat = this.settings?.current.modelProvider === "ollama" &&
         (msg.type === "user.message" || msg.type === "approval.decision");
@@ -479,15 +548,25 @@ export class AgentWsServer {
           });
       }
     } catch (err) {
+      threw = true;
+      errDetail = msg?.type === "settings.update" ? "SETTINGS_ERROR"
+        : err instanceof PeerUserError || String(msg?.type).startsWith("peer.") ? "PEER_ERROR" : "INTERNAL_ERROR";
       this.sendTo(client, {
         type: "error",
         requestId: msg?.type === "tts.request" ? msg.requestId : undefined,
-        code: msg?.type === "settings.update" ? "SETTINGS_ERROR"
-          : err instanceof PeerUserError || String(msg?.type).startsWith("peer.") ? "PEER_ERROR" : "INTERNAL_ERROR",
+        code: errDetail,
         message: err instanceof Error ? err.message : String(err),
       });
     } finally {
-      if (active) this.activeRequests--;
+      if (active) { this.activeRequests--; this.metrics.setInFlight(this.activeRequests); }
+      // shortcut: shared error sequence assumes a single-user local agent with rare overlapping errors; attach per-request context if multi-tenant.
+      const ok = !threw && this.emittedErrorSeq === errorsBefore;
+      this.metrics.recordRequest({
+        action: String(msg?.type ?? "unknown"),
+        latencyMs: round1(performance.now() - startedAt),
+        ok,
+        detail: ok ? undefined : (errDetail ?? this.lastErrorDetail),
+      });
     }
   }
 }

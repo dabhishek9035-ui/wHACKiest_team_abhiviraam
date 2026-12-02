@@ -411,3 +411,14 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .peer-kinds { display: flex; gap: 10px; font-size: 12px; }
 .peer-kinds label { display: inline-flex; align-items: center; gap: 4px; }
 .peer-decline { opacity: .85; border-style: dashed; }
+
+/* Observability metrics tab */
+.metrics-panel { display: flex; flex-direction: column; gap: 10px; font-variant-numeric: tabular-nums; }
+.metrics-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.metric-card { padding: 10px; border-radius: 12px; background: #1f2738; border: 1px solid rgba(255,255,255,.09); display: flex; flex-direction: column; }
+.metric-card h4 { margin: 0 0 2px; font-size: 12px; font-weight: 600; color: #a9b6c9; }
+.metric-card b { font-size: 22px; color: #e8eef8; }
+.metric-card small, .metrics-panel > small { color: #a9b6c9; font-size: 12px; }
+.metrics-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.metric-ok { color: #9be6a8; font-weight: 700; }
+.metric-err { color: #f47a68; font-weight: 700; }

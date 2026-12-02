@@ -424,6 +424,7 @@ async function startServices(
   console.log(
     `[pengu-agent] Listening on ws://${bound.host}:${bound.port} (auth token active, never logged)`
   );
+  console.log(`[pengu-agent] Observability dashboard: http://${bound.host}:${bound.port}/dashboard`);
 
   const shutdown = async () => {
     peers.stop();

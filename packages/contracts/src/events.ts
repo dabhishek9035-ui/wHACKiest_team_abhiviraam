@@ -130,7 +130,32 @@ export interface DesktopSettings {
   browserProfile: string;
 }
 
+export interface MetricRequestEntry {
+  id: number;
+  timestamp: string;
+  action: string;
+  latencyMs: number;
+  ok: boolean;
+  detail?: string;
+}
+
+export interface MetricsSnapshot {
+  startedAt: string;
+  uptimeSec: number;
+  requestsPerMinute: number;
+  totalRequests: number;
+  totalErrors: number;
+  errorsLastMinute: number;
+  errorRate: number;
+  avgLatencyMs: number;
+  p95LatencyMs: number;
+  activeUsers: number;
+  inFlightRequests: number;
+  recentRequests: MetricRequestEntry[];
+}
+
 export type ClientMessage =
+  | { type: "metrics.request" }
   | { type: "settings.request" }
   | { type: "ollama.models.request" }
   | { type: "settings.update"; patch: Partial<DesktopSettings> }
@@ -240,6 +265,7 @@ export interface ErrorServerEvent {
 }
 
 export type ServerEvent =
+  | { type: "metrics.state"; snapshot: MetricsSnapshot }
   | { type: "settings.state"; capsule?: string; settings: DesktopSettings; profiles: string[]; languages: Record<string, string> }
   | { type: "ollama.models"; models: { name: string; tools: boolean }[]; error?: string }
   | TaskCreatedServerEvent
