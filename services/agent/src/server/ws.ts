@@ -123,10 +123,10 @@ export class AgentWsServer {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
       res.end(renderDashboardHtml());
     } else if (req.method === "GET" && url === "/metrics") {
-      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" });
       res.end(JSON.stringify(this.metrics.snapshot()));
     } else if (req.method === "GET" && url === "/metrics/stream") {
-      res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
+      res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive", "Access-Control-Allow-Origin": "*" });
       res.write(`data: ${JSON.stringify(this.metrics.snapshot())}\n\n`);
       this.sseClients.add(res);
       // Tick so the sliding one-minute counters decay even when traffic stops.

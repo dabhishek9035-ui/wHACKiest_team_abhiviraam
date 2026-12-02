@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import Dashboard from "./components/Dashboard.jsx";
 import Nav from "./components/Nav.jsx";
 import Hero from "./components/Hero.jsx";
 import Features from "./components/Features.jsx";
@@ -16,15 +17,31 @@ import { startJourney } from "./journey.js";
  * render once and React never re-renders them.
  */
 export default function App() {
+  const fromHash = () => (window.location.hash === "#dashboard" ? "dashboard" : "landing");
+  const [tab, setTab] = useState(fromHash);
+
   useEffect(() => {
     startJourney();
+    const onHash = () => setTab(fromHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
   }, []);
+
+  const selectTab = (next) => {
+    setTab(next);
+    if (next === "dashboard") {
+      window.location.hash = "#dashboard";
+      window.scrollTo({ top: 0, behavior: "instant" });
+    } else if (window.location.hash === "#dashboard") {
+      history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+  };
 
   return (
     <>
       <canvas id="sky" aria-hidden="true" />
-      <Nav />
-      <main id="top">
+      <Nav activeTab={tab} onSelectTab={selectTab} />
+      <main id="top" hidden={tab === "dashboard"}>
         <Hero />
         <Features />
         <Demo />
@@ -33,6 +50,7 @@ export default function App() {
         <Moods />
         <Download />
       </main>
+      {tab === "dashboard" && <Dashboard />}
       <footer data-scene="footer">
         <div className="wrap">
           <span><img className="px walker" src="assets/pengu_side_view.png" alt="" /> <span className="pixel">Pengu</span> · built by Team Abhiviraam</span>
